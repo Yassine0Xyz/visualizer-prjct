@@ -1,252 +1,339 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import '../base/visualizer_painter.dart';
 
-/// A restrained, audio-reactive botanical scene for the night garden.
+/// A quiet botanical illustration shaped by moonlight and restrained audio.
 class FractalBloomNightGardenPainter extends VisualizerPainter {
   FractalBloomNightGardenPainter(super.data, super.config, super.theme);
 
-  double _unit(double value) =>
-      value.isFinite ? value.clamp(0.0, 1.0).toDouble() : 0.0;
+  double _safe(double value, {double limit = 1}) =>
+      value.isFinite ? value.clamp(0.0, limit).toDouble() : 0.0;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.width.isFinite ||
-        !size.height.isFinite ||
-        size.width <= 0 ||
-        size.height <= 0) {
-      return;
-    }
     final w = size.width;
     final h = size.height;
-    final m = math.min(w, h);
+    if (!w.isFinite || !h.isFinite || w <= 0 || h <= 0) return;
+    final unit = math.min(w, h);
     final rect = Offset.zero & size;
-    final energy = _unit(data.energy);
-    final bass = _unit(data.bass);
-    final mid = _unit(data.mid);
-    final high = _unit(data.high);
-    final phase = data.phase.isFinite ? data.phase : 0.0;
-    final values = data.values;
-    final previous = data.previousValues;
-    double band(double t) {
-      if (values.isEmpty) return 0;
-      final i = ((values.length - 1) * t).round().clamp(0, values.length - 1);
-      final now = _unit(values[i]);
-      return i < previous.length ? _unit(previous[i]) * .2 + now * .8 : now;
-    }
+    final sensitivity = _safe(config.sensitivity, limit: 4);
+    final intensity = _safe(config.intensity, limit: 2.5);
+    final bass =
+        (_safe(data.bass) * sensitivity * _safe(config.bassBoost, limit: 3))
+            .clamp(0.0, 1.0)
+            .toDouble();
+    final energy =
+        (_safe(data.energy) * sensitivity).clamp(0.0, 1.0).toDouble();
+    final high = (_safe(data.high) * sensitivity).clamp(0.0, 1.0).toDouble();
+    final bands = data.values;
+    double band(int index) =>
+        bands.isEmpty ? 0 : _safe(bands[index.clamp(0, bands.length - 1)]);
 
     canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = RadialGradient(
-            center: const Alignment(0, -.42),
-            radius: 1.22,
-            colors: [
-              const Color(0xFF132638),
-              const Color(0xFF07101B),
-              const Color(0xFF03070D)
-            ],
-            stops: const [0, .58, 1],
-          ).createShader(rect));
-    final moonCenter = Offset(w * .72, h * .24);
-    final moonRect = Rect.fromCircle(center: moonCenter, radius: m * .32);
+      rect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF091923), Color(0xFF040C12), Color(0xFF020609)],
+          stops: [0, .57, 1],
+        ).createShader(rect),
+    );
+
+    // Restrained moon, positioned away from the main flowering silhouette.
+    final moon = Offset(w * .80, h * .20);
+    final moonRadius = unit * .068;
     canvas.drawCircle(
-        moonCenter,
-        m * .32,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            colorAt(.56, energy: energy, bass: bass)
-                .withValues(alpha: .13 + energy * .08),
-            Colors.transparent,
-          ]).createShader(moonRect)
-          ..blendMode = BlendMode.screen);
-    canvas.drawCircle(
-        moonCenter,
-        m * .105,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            const Color(0xFFCFD8C3),
-            const Color(0xFF71899A).withValues(alpha: .12),
-            Colors.transparent,
-          ], stops: const [
-            0,
-            .58,
-            1
-          ]).createShader(
-              Rect.fromCircle(center: moonCenter, radius: m * .105)));
+      moon,
+      moonRadius,
+      Paint()
+        ..shader = const RadialGradient(
+          center: Alignment(-.25, -.3),
+          colors: [Color(0xFFE9E5CF), Color(0xFFB4C3B5), Color(0xFF566D6B)],
+          stops: [0, .62, 1],
+        ).createShader(Rect.fromCircle(center: moon, radius: moonRadius)),
+    );
 
-    final horizon = h * .76;
-    canvas.drawRect(
-        Rect.fromLTWH(0, horizon - h * .11, w, h * .22),
-        Paint()
-          ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                const Color(0x003E6B68),
-                const Color(0x333E6B68),
-                const Color(0x003E6B68)
-              ]).createShader(Rect.fromLTWH(0, horizon - h * .11, w, h * .22))
-          ..blendMode = BlendMode.screen);
-
-    void stem(Offset start, double angle, double length, double thickness,
-        int seed, int depth, double alpha) {
-      if (length < m * .014) return;
-      final swing = math.sin(phase * (.19 + depth * .025) + seed * 1.7) *
-          (.025 + mid * .045);
-      final a = angle + swing;
-      final end = start + Offset(math.cos(a), math.sin(a)) * length;
-      final normal = Offset(-math.sin(a), math.cos(a));
-      final bend = normal *
-          length *
-          (.07 + mid * .035 + math.sin(phase * .13 + seed) * .012);
-      final path = Path()
-        ..moveTo(start.dx, start.dy)
-        ..cubicTo(
-            start.dx + (end.dx - start.dx) * .29 + bend.dx,
-            start.dy + (end.dy - start.dy) * .29 + bend.dy,
-            start.dx + (end.dx - start.dx) * .72 + bend.dx * .45,
-            start.dy + (end.dy - start.dy) * .72 + bend.dy * .45,
-            end.dx,
-            end.dy);
-      final tint = colorAt(.22 + depth * .12 + band((seed * .17) % 1) * .18,
-          energy: energy, bass: bass);
-      if (config.glow && depth > 0) {
-        canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = thickness * 2.8
-              ..color = tint.withValues(alpha: .055 + energy * .045)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2)
-              ..blendMode = BlendMode.screen);
-      }
-      canvas.drawPath(
-          path,
-          Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeCap = StrokeCap.round
-            ..strokeWidth = thickness
-            ..shader = LinearGradient(colors: [
-              const Color(0xFF172B2B).withValues(alpha: alpha),
-              tint.withValues(alpha: alpha * .8),
-              const Color(0xFF718577).withValues(alpha: alpha * .62),
-            ]).createShader(Rect.fromPoints(start, end)));
-      // A few intentional forks, not a recursive fractal.
-      if (depth == 2) {
-        stem(end, a - .62, length * .55, thickness * .57, seed + 3, 1,
-            alpha * .92);
-        stem(end, a + .68, length * .48, thickness * .52, seed + 7, 1,
-            alpha * .88);
-      } else if (depth == 1 && seed % 2 == 0) {
-        stem(end, a - .42, length * .52, thickness * .48, seed + 2, 0,
-            alpha * .72);
-      }
-    }
-
-    final growth = .91 +
-        bass * .10 +
-        band(.12) * .035 +
-        math.sin(phase * .11) * (.012 + energy * .012);
-    final roots = <Offset>[
-      Offset(w * .10, h * 1.03),
-      Offset(w * .36, h * 1.05),
-      Offset(w * .67, h * 1.04),
-      Offset(w * .91, h * 1.02),
-    ];
-    final angles = <double>[-1.18, -1.73, -1.43, -1.98];
-    for (var i = 0; i < roots.length; i++) {
-      stem(roots[i], angles[i], m * (.29 + (i.isEven ? .07 : 0)) * growth,
-          m * (.012 + bass * .004) * (i == 1 || i == 2 ? 1 : .8), i, 2, .88);
-    }
-
-    final buds = <Offset>[
-      Offset(w * .20, h * .46),
-      Offset(w * .43, h * .34),
-      Offset(w * .61, h * .49),
-      Offset(w * .82, h * .40),
-      Offset(w * .34, h * .60),
-    ];
-    for (var i = 0; i < buds.length; i++) {
-      final p = buds[i];
-      final pulse = (bass * .18 + band(.2 + i * .13) * .12 + energy * .09)
-          .clamp(0.0, .34)
-          .toDouble();
-      final radius = m * (.012 + pulse * .045);
-      final color = colorAt(.45 + i * .105, energy: energy, bass: bass);
-      if (config.glow) {
-        canvas.drawCircle(
-            p,
-            radius * 3.3,
-            Paint()
-              ..shader = RadialGradient(colors: [
-                color.withValues(alpha: .24 + pulse * .3),
-                Colors.transparent
-              ]).createShader(Rect.fromCircle(center: p, radius: radius * 3.3))
-              ..blendMode = BlendMode.screen);
-      }
-      final bud = Path()
-        ..moveTo(p.dx, p.dy + radius * 1.25)
-        ..quadraticBezierTo(
-            p.dx - radius * 1.18, p.dy + radius * .1, p.dx, p.dy - radius * 1.3)
-        ..quadraticBezierTo(p.dx + radius * 1.12, p.dy + radius * .12, p.dx,
-            p.dy + radius * 1.25)
-        ..close();
-      canvas.drawPath(
-          bud,
-          Paint()
-            ..shader = RadialGradient(colors: [
-              const Color(0xFFF4E8C8).withValues(alpha: .94),
-              color.withValues(alpha: .9),
-              color.withValues(alpha: .34),
-            ], stops: const [
-              0,
-              .28,
-              1
-            ]).createShader(Rect.fromCircle(center: p, radius: radius * 1.4)));
-      canvas.drawCircle(
-          p, radius * .18, Paint()..color = Colors.white.withValues(alpha: .8));
-    }
-
-    if (config.particles && m > 45) {
-      const dew = <Offset>[
-        Offset(.13, .29),
-        Offset(.29, .20),
-        Offset(.53, .25),
-        Offset(.91, .31),
-        Offset(.75, .57),
-        Offset(.08, .63)
-      ];
-      for (var i = 0; i < dew.length; i++) {
-        final p = Offset(w * dew[i].dx, h * dew[i].dy);
-        final alpha =
-            (.18 + high * .28 + math.sin(phase * .24 + i * 2.1).abs() * .12)
-                .clamp(0.0, .58)
-                .toDouble();
-        final r = m * (.0015 + high * .0012);
-        canvas.drawCircle(p, r,
-            Paint()..color = const Color(0xFFD8E8D8).withValues(alpha: alpha));
-      }
-    }
-
-    final foreground = Path()
-      ..moveTo(0, h * .94)
-      ..quadraticBezierTo(w * .18, h * .84, w * .35, h)
+    final bank = Path()
+      ..moveTo(0, h * .88)
+      ..cubicTo(w * .18, h * .83, w * .29, h * .93, w * .47, h * .91)
+      ..cubicTo(w * .68, h * .87, w * .83, h * .96, w, h * .87)
+      ..lineTo(w, h)
       ..lineTo(0, h)
       ..close();
-    final right = Path()
-      ..moveTo(w, h * .91)
-      ..quadraticBezierTo(w * .78, h * .86, w * .65, h)
-      ..lineTo(w, h)
-      ..close();
-    final silhouette = Paint()
-      ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: const [Color(0xFF122322), Color(0xFF050B10)])
-          .createShader(Rect.fromLTWH(0, h * .84, w, h * .16));
-    canvas.drawPath(foreground, silhouette);
-    canvas.drawPath(right, silhouette);
+    canvas.drawPath(bank, Paint()..color = const Color(0xFF071411));
+
+    // Leaf is a filled lanceolate form with a tapered tip, midrib and light edge.
+    void leaf(Offset base, Offset tip, double width,
+        {bool lit = false, bool back = false}) {
+      final delta = tip - base;
+      final length = delta.distance;
+      if (!length.isFinite || length < unit * .023) return;
+      final normal = Offset(-delta.dy / length, delta.dx / length);
+      final belly = base + delta * .52;
+      final path = Path()
+        ..moveTo(base.dx, base.dy)
+        ..cubicTo(
+            belly.dx + normal.dx * width,
+            belly.dy + normal.dy * width,
+            tip.dx - delta.dx * .20 + normal.dx * width * .43,
+            tip.dy - delta.dy * .20 + normal.dy * width * .43,
+            tip.dx,
+            tip.dy)
+        ..cubicTo(
+            tip.dx - delta.dx * .20 - normal.dx * width * .42,
+            tip.dy - delta.dy * .20 - normal.dy * width * .42,
+            belly.dx - normal.dx * width * .70,
+            belly.dy - normal.dy * width * .70,
+            base.dx,
+            base.dy)
+        ..close();
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.bottomLeft,
+            end: Alignment.topRight,
+            colors: back
+                ? const [
+                    Color(0xFF0A2824),
+                    Color(0xFF164238),
+                    Color(0xFF315643)
+                  ]
+                : lit
+                    ? const [
+                        Color(0xFF17483A),
+                        Color(0xFF39765A),
+                        Color(0xFF899A79)
+                      ]
+                    : const [
+                        Color(0xFF10382E),
+                        Color(0xFF286047),
+                        Color(0xFF4C7954)
+                      ],
+          ).createShader(path.getBounds()),
+      );
+      final midrib = Path()
+        ..moveTo(base.dx, base.dy)
+        ..quadraticBezierTo(belly.dx, belly.dy, tip.dx, tip.dy);
+      canvas.drawPath(
+        midrib,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = math.max(.55, unit * .0013)
+          ..strokeCap = StrokeCap.round
+          ..color = const Color(0xFFB5C39A).withValues(alpha: lit ? .48 : .29),
+      );
+    }
+
+    final stemPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final mainWidth = unit * (.009 + bass * .0025);
+    final main = Path()
+      ..moveTo(w * .34, h * .91)
+      ..cubicTo(w * .35, h * .72, w * .48, h * .62, w * .45, h * .48)
+      ..cubicTo(w * .42, h * .36, w * .48, h * .27, w * .58, h * .25);
+    canvas.drawPath(
+        main,
+        stemPaint
+          ..strokeWidth = mainWidth
+          ..color = const Color(0xFF32664D));
+
+    // Four fan-like branches connect foliage to the curved central stalk.
+    final branchSpecs = <(Offset, Offset, bool)>[
+      (Offset(w * .36, h * .77), Offset(w * .17, h * .63), false),
+      (Offset(w * .39, h * .68), Offset(w * .60, h * .57), true),
+      (Offset(w * .43, h * .52), Offset(w * .22, h * .41), false),
+      (Offset(w * .44, h * .43), Offset(w * .65, h * .34), true),
+    ];
+    for (final (a, b, right) in branchSpecs) {
+      final branch = Path()
+        ..moveTo(a.dx, a.dy)
+        ..quadraticBezierTo(
+            (a.dx + b.dx) * .5, a.dy - (a.dy - b.dy) * .55, b.dx, b.dy);
+      canvas.drawPath(
+          branch,
+          stemPaint
+            ..strokeWidth = mainWidth * .48
+            ..color = const Color(0xFF397653));
+      leaf(a, Offset(a.dx + (b.dx - a.dx) * .83, a.dy + (b.dy - a.dy) * .83),
+          unit * .055,
+          lit: right);
+      leaf(
+          a + Offset(0, -unit * .012),
+          Offset(a.dx + (b.dx - a.dx) * .48, a.dy + (b.dy - a.dy) * .45) +
+              Offset(0, unit * .055),
+          unit * .043,
+          back: !right);
+    }
+    // Main stem foliage, alternating to form a continuous broad crown.
+    leaf(Offset(w * .38, h * .73), Offset(w * .24, h * .62), unit * .048,
+        back: true);
+    leaf(Offset(w * .40, h * .64), Offset(w * .53, h * .55), unit * .052,
+        lit: true);
+    leaf(Offset(w * .43, h * .52), Offset(w * .31, h * .44), unit * .044);
+    leaf(Offset(w * .44, h * .42), Offset(w * .56, h * .35), unit * .049,
+        lit: true);
+    leaf(Offset(w * .47, h * .33), Offset(w * .40, h * .26), unit * .036,
+        back: true);
+
+    // Two shorter companion plants create depth and a garden-like frame.
+    final companions = <(Offset, Offset, double, Color)>[
+      (
+        Offset(w * .15, h * .89),
+        Offset(w * .24, h * .49),
+        .007,
+        const Color(0xFF214F3D)
+      ),
+      (
+        Offset(w * .79, h * .89),
+        Offset(w * .70, h * .55),
+        .006,
+        const Color(0xFF244D3C)
+      ),
+    ];
+    for (var i = 0; i < companions.length; i++) {
+      final (root, tip, widthFactor, color) = companions[i];
+      final bend = i == 0 ? w * .10 : -w * .10;
+      final path = Path()
+        ..moveTo(root.dx, root.dy)
+        ..cubicTo(root.dx + bend * .35, h * .73, tip.dx - bend * .6, h * .67,
+            tip.dx, tip.dy);
+      canvas.drawPath(
+          path,
+          stemPaint
+            ..strokeWidth = unit * widthFactor
+            ..color = color);
+      for (var j = 0; j < 4; j++) {
+        final t = .20 + j * .17;
+        final attach = Offset(
+            root.dx + (tip.dx - root.dx) * t + bend * t * (1 - t),
+            root.dy + (tip.dy - root.dy) * t);
+        final side = (j.isEven ? -1.0 : 1.0) * (i == 0 ? 1 : -1);
+        final end = attach +
+            Offset(side * w * (.10 + .015 * (j % 2)),
+                -h * (.065 + .008 * (j % 2)));
+        canvas.drawPath(
+            Path()
+              ..moveTo(attach.dx, attach.dy)
+              ..quadraticBezierTo((attach.dx + end.dx) * .5,
+                  attach.dy - h * .035, end.dx, end.dy),
+            stemPaint
+              ..strokeWidth = unit * .002
+              ..color = color);
+        leaf(attach, end, unit * (.034 + .004 * (j % 2)),
+            lit: j == 2, back: j == 0);
+        final opposite = attach + Offset(-side * w * .075, -h * .046);
+        leaf(attach, opposite, unit * .029, back: true);
+      }
+    }
+
+    // Elegant open flowers: overlapping filled petals, each with its own contour and heart.
+    void flower(Offset center, double scale, Color petalColor,
+        {int count = 7}) {
+      final pulse = (bass * .10 + band(2) * .05) * intensity;
+      final radius = unit * scale * (1 + pulse * .12);
+      for (var layer = 0; layer < 2; layer++) {
+        final n = layer == 0 ? count : math.max(5, count - 2);
+        for (var i = 0; i < n; i++) {
+          final angle = (math.pi * 2 * i / n) +
+              (layer == 0 ? 0 : math.pi / n) -
+              math.pi / 2;
+          final len = radius * (layer == 0 ? 1.0 : .76);
+          final end = center +
+              Offset(math.cos(angle) * len * .64, math.sin(angle) * len);
+          final side = radius * (layer == 0 ? .27 : .21);
+          final path = Path()
+            ..moveTo(center.dx, center.dy)
+            ..cubicTo(
+                center.dx + math.cos(angle - math.pi / 2) * side,
+                center.dy + math.sin(angle - math.pi / 2) * side,
+                end.dx -
+                    math.cos(angle) * len * .28 +
+                    math.cos(angle - math.pi / 2) * side * .48,
+                end.dy -
+                    math.sin(angle) * len * .28 +
+                    math.sin(angle - math.pi / 2) * side * .48,
+                end.dx,
+                end.dy)
+            ..cubicTo(
+                end.dx -
+                    math.cos(angle) * len * .25 -
+                    math.cos(angle - math.pi / 2) * side * .45,
+                end.dy -
+                    math.sin(angle) * len * .25 -
+                    math.sin(angle - math.pi / 2) * side * .45,
+                center.dx - math.cos(angle - math.pi / 2) * side * .34,
+                center.dy - math.sin(angle - math.pi / 2) * side * .34,
+                center.dx,
+                center.dy)
+            ..close();
+          canvas.drawPath(
+              path,
+              Paint()
+                ..shader = LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [
+                      petalColor.withValues(alpha: .78),
+                      petalColor,
+                      const Color(0xFFE8D9BB)
+                    ]).createShader(path.getBounds()));
+        }
+      }
+      canvas.drawCircle(
+          center, unit * scale * .12, Paint()..color = const Color(0xFFD9BE78));
+      canvas.drawCircle(center, unit * scale * .052,
+          Paint()..color = const Color(0xFF55452E));
+    }
+
+    // Lateral blooms and a smaller high bud are distributed across the canopy.
+    flower(Offset(w * .62, h * .32), .083, const Color(0xFFB87882), count: 7);
+    flower(Offset(w * .28, h * .47), .066, const Color(0xFFB8A0B8), count: 6);
+    flower(Offset(w * .49, h * .24), .048, const Color(0xFFC98E80), count: 5);
+
+    // Low grasses and just a few firefly/dew points ground the bottom without clutter.
+    final grassPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = math.max(1, unit * .003)
+      ..color = const Color(0xFF315A43).withValues(alpha: .8);
+    for (final x in [.06, .31, .69, .94]) {
+      final baseY = h * (.90 + (x == .31 ? .015 : 0));
+      for (var i = -1; i <= 1; i++) {
+        final path = Path()
+          ..moveTo(w * x, baseY)
+          ..quadraticBezierTo(w * (x + i * .035), h * .86, w * (x + i * .055),
+              h * (.82 + (i.abs() * .018)));
+        canvas.drawPath(path, grassPaint);
+      }
+    }
+    if (config.glow && config.glowRadius > 0 && unit > 70) {
+      canvas.drawPath(
+          main,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = mainWidth * 1.35
+            ..strokeCap = StrokeCap.round
+            ..color =
+                const Color(0xFF85B593).withValues(alpha: .025 + energy * .035)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal,
+                math.min(_safe(config.glowRadius, limit: 32) * .10, 1.8)));
+    }
+    if (config.particles && unit > 90) {
+      final alpha = (.16 + high * .14).clamp(0.0, .28).toDouble();
+      for (final p in <Offset>[
+        Offset(w * .69, h * .43),
+        Offset(w * .12, h * .34),
+        Offset(w * .86, h * .66)
+      ]) {
+        canvas.drawCircle(p, math.max(.8, unit * .002),
+            Paint()..color = const Color(0xFFE6E9C4).withValues(alpha: alpha));
+      }
+    }
   }
 }

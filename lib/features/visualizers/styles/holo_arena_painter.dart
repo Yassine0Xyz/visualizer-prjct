@@ -4,238 +4,340 @@ import 'package:flutter/material.dart';
 
 import '../base/visualizer_painter.dart';
 
-/// A holographic arena with a measured platform and a live audio reactor.
+/// A purpose-built holographic esports arena with a low, faceted stage.
 class HoloArenaPainter extends VisualizerPainter {
   HoloArenaPainter(super.data, super.config, super.theme);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (!size.width.isFinite || !size.height.isFinite || size.isEmpty) return;
-    paintBackground(canvas, size);
+    if (!size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      return;
+    }
 
-    final minDim = math.min(size.width, size.height);
-    if (minDim < 8) return;
-    final sensitivity = _safe(config.sensitivity, fallback: 1).clamp(0.0, 4.0);
-    final intensity = _safe(config.intensity, fallback: 1).clamp(0.0, 2.5);
-    final bass =
-        _unit(data.bass * sensitivity * _safe(config.bassBoost, fallback: 1));
-    final mid = _unit(data.mid * sensitivity);
-    final high = _unit(data.high * sensitivity);
-    final energy = _unit(data.energy * sensitivity);
-    final phase = data.phase.isFinite ? data.phase % (math.pi * 2) : 0.0;
+    final w = size.width;
+    final h = size.height;
+    final minDim = math.min(w, h);
+    final cx = w * 0.5;
+    final sensitivity = _finite(config.sensitivity, 1).clamp(0.2, 4.0);
+    final intensity = _finite(config.intensity, 1).clamp(0.3, 2.5);
+    final bass = _unit(
+        _finite(data.bass, 0) * sensitivity * _finite(config.bassBoost, 1));
+    final energy = _unit(_finite(data.energy, 0) * sensitivity);
+    final high = _unit(_finite(data.high, 0) * sensitivity);
+    final phase = _finite(data.phase, 0);
     final primary = colorAt(0.62, energy: energy, bass: bass);
-    final cool = colorAt(0.08 + high * 0.16, energy: energy, bass: bass);
+    final accent = colorAt(0.10, energy: energy, bass: bass);
+    final bounds = Offset.zero & size;
 
-    final cx = size.width * 0.5;
-    final platformY = size.height * 0.72;
-    final center = Offset(cx, size.height * 0.43);
-    final platformW = math.min(size.width * 0.84, minDim * 1.18);
-    final platformH = math.min(size.height * 0.34, minDim * 0.43);
-    final platform = Rect.fromCenter(
-      center: Offset(cx, platformY),
-      width: platformW,
-      height: platformH,
+    canvas.drawRect(bounds, Paint()..color = const Color(0xFF030811));
+    canvas.drawRect(
+      bounds,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, 0.12),
+          radius: 1.05,
+          colors: [
+            const Color(0xFF10263B).withValues(alpha: 0.58),
+            const Color(0xFF07111D).withValues(alpha: 0.18),
+            Colors.transparent,
+          ],
+          stops: const [0, 0.62, 1],
+        ).createShader(bounds),
     );
 
-    // Restrained perspective floor: a few converging seams and floor contours.
-    final floorPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.7
-      ..color = primary.withValues(alpha: 0.09 + energy * 0.06);
-    for (var i = -3; i <= 3; i++) {
-      final spread = i * platformW * 0.105;
-      canvas.drawLine(
-        Offset(cx + spread * 0.28, platformY + platformH * 0.12),
-        Offset(cx + spread * 1.55, size.height * 0.99),
-        floorPaint,
-      );
-    }
-    for (var i = 0; i < 4; i++) {
-      final t = (i + 1) / 4;
-      final y = platformY +
-          platformH * 0.12 +
-          (size.height * 0.99 - platformY - platformH * 0.12) * t * t;
-      canvas.drawLine(Offset(cx - platformW * 0.55, y),
-          Offset(cx + platformW * 0.55, y), floorPaint);
-    }
+    // Wide, shallow arena deck; the same proportions work in either orientation.
+    final stageW = math.min(w * 0.94, minDim * 1.72);
+    final stageH = math.min(h * 0.17, minDim * 0.34);
+    final stageY = h * 0.735;
+    final halfW = stageW * 0.5;
+    final halfH = stageH * 0.5;
+    final shoulderY = stageY - halfH * 0.15;
+    final backY = stageY - halfH;
+    final frontY = stageY + halfH * 0.62;
 
-    // Floating oval deck, layered to establish depth without a busy grid.
-    final deckGlow = Paint()
-      ..color = primary.withValues(alpha: 0.05 + energy * 0.035)
-      ..maskFilter = config.glow
-          ? MaskFilter.blur(BlurStyle.normal,
-              _safe(config.glowRadius, fallback: 8).clamp(1.0, 9.0))
-          : null;
-    canvas.drawOval(platform.inflate(minDim * 0.018), deckGlow);
-    canvas.drawOval(
-      platform,
+    // A restrained rear bowl and two compact architectural wings frame the core.
+    final bowl = Path()
+      ..moveTo(cx - stageW * 0.43, h * 0.57)
+      ..quadraticBezierTo(cx, h * 0.48, cx + stageW * 0.43, h * 0.57)
+      ..lineTo(cx + stageW * 0.38, h * 0.68)
+      ..quadraticBezierTo(cx, h * 0.61, cx - stageW * 0.38, h * 0.68)
+      ..close();
+    canvas.drawPath(
+      bowl,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            primary.withValues(alpha: 0.13 + energy * 0.04),
-            const Color(0xFF071421).withValues(alpha: 0.66),
-            cool.withValues(alpha: 0.10 + high * 0.04),
+            const Color(0xFF11263A).withValues(alpha: 0.42),
+            const Color(0xFF07111C).withValues(alpha: 0.08),
           ],
-        ).createShader(platform),
+        ).createShader(
+            Rect.fromLTRB(cx - halfW, h * 0.48, cx + halfW, h * 0.69)),
     );
-    canvas.drawOval(
-      platform,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = primary.withValues(alpha: 0.48 + energy * 0.2),
-    );
-    final innerDeck = platform.deflate(minDim * 0.025);
-    canvas.drawOval(
-      innerDeck,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.7
-        ..color = cool.withValues(alpha: 0.22 + high * 0.12),
-    );
-
-    // Three calibrated arc segments serve as readable arena instrumentation.
-    final dialR = minDim * (0.235 + bass * 0.016);
-    canvas.drawCircle(
-      center,
-      dialR,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.7
-        ..color = Colors.white.withValues(alpha: 0.10),
-    );
-    for (var i = 0; i < 3; i++) {
-      final r = dialR * (0.94 - i * 0.14);
-      final c = i == 1 ? cool : primary;
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: r),
-        phase * (i.isEven ? 0.08 : -0.05) + i * 2.1,
-        math.pi * (0.54 + (i == 0 ? energy : high) * 0.22),
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = i == 1 ? 1.5 : 1
-          ..strokeCap = StrokeCap.round
-          ..color = c.withValues(alpha: 0.48 + energy * 0.22),
-      );
-    }
-
-    // Evenly spaced calibration marks; longer marks at cardinal positions.
-    final tickPaint = Paint()
-      ..strokeWidth = 0.8
-      ..strokeCap = StrokeCap.round;
-    for (var i = 0; i < 48; i++) {
-      final angle = i * math.pi * 2 / 48 - math.pi / 2;
-      final major = i % 4 == 0;
-      final inner = dialR * (major ? 1.02 : 1.045);
-      final outer = dialR * (major ? 1.105 : 1.075);
-      tickPaint.color = (major ? Colors.white : primary)
-          .withValues(alpha: major ? 0.45 + energy * 0.12 : 0.25);
+    final architecture = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.8, minDim * 0.0028)
+      ..color = const Color(0xFF476781).withValues(alpha: 0.55);
+    final edgeLight = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(1.0, minDim * 0.0035)
+      ..strokeCap = StrokeCap.round
+      ..color = primary.withValues(alpha: 0.48 + energy * 0.18);
+    for (final side in [-1.0, 1.0]) {
+      final outer = cx + side * stageW * 0.43;
+      final inner = cx + side * stageW * 0.31;
+      final wing = Path()
+        ..moveTo(outer, h * 0.55)
+        ..lineTo(outer, h * 0.64)
+        ..lineTo(inner, h * 0.69)
+        ..lineTo(inner, h * 0.62);
+      canvas.drawPath(wing, architecture);
       canvas.drawLine(
-        center + Offset(math.cos(angle), math.sin(angle)) * inner,
-        center + Offset(math.cos(angle), math.sin(angle)) * outer,
-        tickPaint,
+          Offset(outer, h * 0.57), Offset(outer, h * 0.625), edgeLight);
+      canvas.drawLine(
+        Offset(cx + side * stageW * 0.30, h * 0.665),
+        Offset(cx + side * stageW * 0.37, h * 0.665),
+        Paint()
+          ..color = accent.withValues(alpha: 0.42)
+          ..strokeWidth = math.max(1, minDim * 0.003),
       );
     }
 
-    // Spectrum columns sit along the front edge as a tidy arena readout.
-    final bands = data.values;
-    final count = math.min(32, bands.length);
-    if (count > 0) {
-      final width = platformW * 0.60;
-      final gap = math.max(1.0, minDim * 0.006);
-      final barW = (width - gap * (count - 1)) / count;
-      final baseY = platformY + platformH * 0.18;
-      final maxH =
-          math.min(platformH * 0.42, minDim * 0.13) * (0.7 + intensity * 0.3);
-      final barPaint = Paint();
-      for (var i = 0; i < count; i++) {
-        final value = _unit(bands[i]);
-        final eased = math.sqrt(value);
-        final h = maxH * (0.12 + eased * (0.45 + mid * 0.55));
-        final x = cx - width / 2 + i * (barW + gap);
-        final rect = Rect.fromLTWH(x, baseY - h, barW, h);
-        barPaint.shader = LinearGradient(
+    // Elevated reactor hangs over the playing surface, with a broad energy tether.
+    final coreY = h * 0.48;
+    final coreCenter = Offset(cx, coreY);
+    final coreRadius = minDim * (0.055 + bass * 0.009 * intensity);
+    final tetherTop = coreY + coreRadius * 0.82;
+    final tetherBottom = backY + stageH * 0.56;
+    if (tetherBottom > tetherTop) {
+      final tether = Rect.fromLTRB(
+          cx - minDim * 0.017, tetherTop, cx + minDim * 0.017, tetherBottom);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(tether, Radius.circular(minDim * 0.01)),
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              accent.withValues(alpha: 0.52),
+              primary.withValues(alpha: 0.10)
+            ],
+          ).createShader(tether),
+      );
+      canvas.drawLine(
+        Offset(cx, tetherTop),
+        Offset(cx, tetherBottom),
+        Paint()
+          ..color = Colors.white.withValues(alpha: 0.24 + energy * 0.14)
+          ..strokeWidth = math.max(0.7, minDim * 0.002),
+      );
+    }
+    if (config.glow && minDim >= 20) {
+      final blur = _finite(config.glowRadius, 8).clamp(0.0, 14.0);
+      if (blur > 0) {
+        canvas.drawCircle(
+          coreCenter,
+          coreRadius * 2.5,
+          Paint()
+            ..color = primary.withValues(alpha: 0.12 + energy * 0.12)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur),
+        );
+      }
+    }
+    canvas.drawCircle(
+      coreCenter,
+      coreRadius * 1.36,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(1, minDim * 0.004)
+        ..color = accent.withValues(alpha: 0.55),
+    );
+    canvas.drawCircle(
+      coreCenter,
+      coreRadius,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0.96),
+            accent.withValues(alpha: 0.92),
+            primary.withValues(alpha: 0.42),
+          ],
+          stops: const [0, 0.35, 1],
+        ).createShader(Rect.fromCircle(center: coreCenter, radius: coreRadius)),
+    );
+
+    // Ground halo and recessed arena footprint add contact, scale, and depth.
+    final halo = Rect.fromCenter(
+      center: Offset(cx, frontY + stageH * 0.13),
+      width: stageW * 1.12,
+      height: stageH * 1.45,
+    );
+    canvas.drawOval(
+      halo,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            primary.withValues(alpha: 0.20 + energy * 0.12),
+            Colors.transparent
+          ],
+        ).createShader(halo),
+    );
+    final footprint = Rect.fromCenter(
+      center: Offset(cx, frontY + stageH * 0.25),
+      width: stageW * 0.82,
+      height: stageH * 0.35,
+    );
+    canvas.drawOval(
+      footprint,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = math.max(0.8, minDim * 0.0025)
+        ..color = primary.withValues(alpha: 0.28),
+    );
+
+    // Top deck, dark beveled fascia, and two distinct illuminated rim layers.
+    final top = Path()
+      ..moveTo(cx - halfW * 0.78, backY)
+      ..lineTo(cx + halfW * 0.78, backY)
+      ..lineTo(cx + halfW, shoulderY)
+      ..lineTo(cx + halfW * 0.78, frontY - stageH * 0.06)
+      ..lineTo(cx - halfW * 0.78, frontY - stageH * 0.06)
+      ..lineTo(cx - halfW, shoulderY)
+      ..close();
+    final face = Path()
+      ..moveTo(cx - halfW, shoulderY)
+      ..lineTo(cx + halfW, shoulderY)
+      ..lineTo(cx + halfW * 0.78, frontY)
+      ..lineTo(cx - halfW * 0.78, frontY)
+      ..close();
+    canvas.drawPath(
+      face,
+      Paint()
+        ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: [
-            colorAt(i / math.max(1, count - 1), energy: energy, bass: bass)
-                .withValues(alpha: 0.88),
-            cool.withValues(alpha: 0.30),
+            const Color(0xFF183149),
+            const Color(0xFF07111C),
+            const Color(0xFF030811)
           ],
-        ).createShader(rect);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(barW * 0.35)),
-          barPaint,
-        );
-      }
-      canvas.drawLine(
-        Offset(cx - width / 2, baseY + minDim * 0.012),
-        Offset(cx + width / 2, baseY + minDim * 0.012),
-        Paint()
-          ..strokeWidth = 0.7
-          ..color = primary.withValues(alpha: 0.35),
-      );
-    }
-
-    // Compact reactor: bass controls its pulse, treble adds a fine inner ring.
-    final coreR = minDim * (0.061 + bass * 0.018 + energy * 0.006);
-    final coreRect = Rect.fromCircle(center: center, radius: coreR * 1.8);
-    if (config.glow) {
-      canvas.drawCircle(
-        center,
-        coreR * 1.7,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            primary.withValues(alpha: 0.22 + energy * 0.12),
-            cool.withValues(alpha: 0.10 + high * 0.07),
-            Colors.transparent,
-          ], stops: const [
-            0,
-            0.48,
-            1
-          ]).createShader(coreRect)
-          ..blendMode = BlendMode.screen,
-      );
-    }
-    canvas.drawCircle(
-      center,
-      coreR,
-      Paint()
-        ..shader = RadialGradient(colors: [
-          Colors.white.withValues(alpha: 0.94),
-          primary.withValues(alpha: 0.94),
-          cool.withValues(alpha: 0.40),
-        ], stops: const [
-          0,
-          0.4,
-          1
-        ]).createShader(Rect.fromCircle(center: center, radius: coreR)),
+          stops: const [0, 0.5, 1],
+        ).createShader(
+            Rect.fromLTRB(cx - halfW, shoulderY, cx + halfW, frontY)),
     );
-    canvas.drawCircle(
-      center,
-      coreR * (1.18 + high * 0.08),
+    canvas.drawPath(
+      top,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF203B53),
+            const Color(0xFF102235),
+            const Color(0xFF0B1928)
+          ],
+        ).createShader(Rect.fromLTRB(cx - halfW, backY, cx + halfW, frontY)),
+    );
+    canvas.drawPath(
+      top,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = Colors.white.withValues(alpha: 0.48 + high * 0.22),
+        ..strokeWidth = math.max(1, minDim * 0.003)
+        ..color = primary.withValues(alpha: 0.78),
+    );
+    canvas.drawLine(
+      Offset(cx - halfW * 0.78, frontY - stageH * 0.06),
+      Offset(cx + halfW * 0.78, frontY - stageH * 0.06),
+      Paint()
+        ..color = accent.withValues(alpha: 0.62 + energy * 0.16)
+        ..strokeWidth = math.max(1.1, minDim * 0.004),
+    );
+    canvas.drawLine(
+      Offset(cx - halfW * 0.68, frontY + stageH * 0.13),
+      Offset(cx + halfW * 0.68, frontY + stageH * 0.13),
+      Paint()
+        ..color = primary.withValues(alpha: 0.42)
+        ..strokeWidth = math.max(1, minDim * 0.003),
     );
 
-    // Low-contrast scan sweep across the reactor's instrument field.
-    final scanY =
-        center.dy - dialR + (((phase / (math.pi * 2)) % 1 + 1) % 1) * dialR * 2;
+    // Audio bars sit inside the deck rather than standing on its front edge.
+    final rawValues = data.values;
+    final available = rawValues.length;
+    final count = math.min(16, available);
+    final meterW = stageW * 0.63;
+    final gap = math.max(1.0, minDim * 0.008);
+    final barW = count > 0 ? (meterW - gap * (count - 1)) / count : 0.0;
+    final meterBase = stageY + stageH * 0.22;
+    final meterMax =
+        math.min(stageH * 0.40, minDim * 0.105) * (0.72 + 0.28 * intensity);
+    if (count > 0 && barW > 0) {
+      canvas.save();
+      canvas.clipPath(top);
+      for (var i = 0; i < count; i++) {
+        final sampleIndex =
+            ((i + 0.5) * available / count).floor().clamp(0, available - 1);
+        final sample = _unit(_finite(rawValues[sampleIndex], 0));
+        final bh = meterMax * (0.16 + math.sqrt(sample) * 0.84);
+        final x = cx - meterW / 2 + i * (barW + gap);
+        final rect = Rect.fromLTWH(x, meterBase - bh, barW, bh);
+        final color = (i % 4 == 1 || i % 4 == 2) ? accent : primary;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(barW * 0.24)),
+          Paint()..color = color.withValues(alpha: 0.46 + sample * 0.48),
+        );
+        canvas.drawLine(
+          Offset(x + barW * 0.5, meterBase - bh + 2),
+          Offset(x + barW * 0.5, meterBase - bh + math.min(5, bh)),
+          Paint()..color = Colors.white.withValues(alpha: 0.48 + sample * 0.32),
+        );
+      }
+      canvas.restore();
+    }
+
+    // Small inlaid side markers and a compact phase indicator; no stray scaffold.
+    final detailAlpha = 0.28 + high * 0.42;
+    final detailPaint = Paint()
+      ..color = Colors.white.withValues(alpha: detailAlpha)
+      ..strokeWidth = math.max(0.7, minDim * 0.0018)
+      ..strokeCap = StrokeCap.round;
+    for (final side in [-1.0, 1.0]) {
+      final x = cx + side * stageW * 0.39;
+      canvas.drawLine(
+        Offset(x, shoulderY + stageH * 0.10),
+        Offset(x - side * stageW * 0.055, shoulderY + stageH * 0.10),
+        detailPaint,
+      );
+      canvas.drawCircle(
+        Offset(cx + side * stageW * 0.33, stageY + stageH * 0.14),
+        math.max(1, minDim * 0.003),
+        Paint()..color = accent.withValues(alpha: detailAlpha),
+      );
+    }
+    final phaseW = stageW * 0.22;
+    final phaseY = math.min(h - 1, frontY + stageH * 0.43);
     canvas.drawLine(
-      Offset(cx - dialR * 0.72, scanY),
-      Offset(cx + dialR * 0.72, scanY),
+      Offset(cx - phaseW / 2, phaseY),
+      Offset(cx + phaseW / 2, phaseY),
       Paint()
-        ..strokeWidth = 0.65
-        ..color = cool.withValues(alpha: 0.10 + energy * 0.08),
+        ..color = Colors.white.withValues(alpha: 0.22)
+        ..strokeWidth = math.max(0.7, minDim * 0.0015),
+    );
+    final mark = (phase % (math.pi * 2)) / (math.pi * 2);
+    final markX = cx - phaseW / 2 + phaseW * mark;
+    canvas.drawLine(
+      Offset(markX, phaseY - minDim * 0.009),
+      Offset(markX, phaseY + minDim * 0.009),
+      Paint()
+        ..color = accent.withValues(alpha: 0.82)
+        ..strokeWidth = math.max(1, minDim * 0.0025),
     );
   }
 
-  double _safe(double value, {required double fallback}) =>
+  double _finite(double value, double fallback) =>
       value.isFinite ? value : fallback;
 
   double _unit(double value) =>

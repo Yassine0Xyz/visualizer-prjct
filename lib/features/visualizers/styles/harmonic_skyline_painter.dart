@@ -13,216 +13,262 @@ class HarmonicSkylinePainter extends VisualizerPainter {
     final h = size.height;
     if (!w.isFinite || !h.isFinite || w < 2 || h < 2) return;
 
-    final bands = data.values;
-    double safe(double value) =>
+    double unit(double value) =>
         value.isFinite ? value.clamp(0.0, 1.0).toDouble() : 0.0;
-    double sample(int index) {
-      if (bands.isEmpty) return 0;
-      final i = index.clamp(0, bands.length - 1).toInt();
-      final current = safe(bands[i]);
-      final previous = data.previousValues;
-      if (i >= previous.length) return current;
-      return safe(previous[i]) * 0.18 + current * 0.82;
-    }
-
-    final energy = safe(data.energy);
-    final bass = safe(data.bass);
-    final mid = safe(data.mid);
-    final high = safe(data.high);
-    final bassEnergy = safe(data.bassEnergy);
-    final highEnergy = safe(data.highEnergy);
-    final phase = data.phase.isFinite ? data.phase : 0.0;
-    final beat = data.beatPhase.isFinite ? data.beatPhase : phase;
+    final energy = unit(data.energy);
+    final bass = unit(data.bass);
+    final high = unit(data.high);
+    final bassEnergy = unit(data.bassEnergy);
+    final sensitivity = config.sensitivity.isFinite
+        ? config.sensitivity.clamp(0.2, 4.0).toDouble()
+        : 1.0;
     final intensity = config.intensity.isFinite
         ? config.intensity.clamp(0.3, 2.5).toDouble()
         : 1.0;
-    final boost = config.bassBoost.isFinite
+    final bassBoost = config.bassBoost.isFinite
         ? config.bassBoost.clamp(0.5, 3.0).toDouble()
         : 1.0;
-    final vanishing = Offset(w * 0.5, h * 0.405);
-    final ground = h * 0.82;
-    final pulse = 0.5 + 0.5 * math.sin(beat * 1.8);
+    final bassMotion = (bass * sensitivity * bassBoost).clamp(0.0, 1.0);
+    final treble = (high * sensitivity).clamp(0.0, 1.0);
 
-    paintBackground(canvas, size);
-
-    // A restrained atmospheric veil establishes distance without flattening
-    // the silhouettes.
-    final hazeRect = Rect.fromLTWH(0, h * 0.24, w, h * 0.42);
+    // Reserve a calm but finite sky; the skyline occupies the central band.
+    final waterline = h * 0.685;
+    final horizon = Offset(w * 0.5, waterline);
+    final bounds = Offset.zero & size;
     canvas.drawRect(
-      hazeRect,
+      bounds,
       Paint()
-        ..shader = LinearGradient(
+        ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            Colors.transparent,
-            colorAt(0.61, energy: energy, bass: mid)
-                .withValues(alpha: 0.045 + mid * 0.045),
-            colorAt(0.43, energy: energy, bass: bass)
-                .withValues(alpha: 0.025 + bassEnergy * 0.045),
-            Colors.transparent,
-          ],
-          stops: const [0, 0.42, 0.72, 1],
-        ).createShader(hazeRect)
-        ..blendMode = BlendMode.screen,
+          colors: [Color(0xFF080F1A), Color(0xFF14212C), Color(0xFF070D14)],
+          stops: [0, 0.58, 1],
+        ).createShader(bounds),
     );
 
-    // Distant towers are few and intentionally centered on the vanishing point.
-    final farPaint = Paint()
-      ..color = colorAt(0.28, energy: energy, bass: bass)
-          .withValues(alpha: 0.20 + mid * 0.07);
-    const farCenters = <double>[
-      -0.01,
-      0.075,
-      0.16,
-      0.245,
-      0.33,
-      0.415,
-      0.5,
-      0.585,
-      0.67,
-      0.755,
-      0.84,
-      0.925,
-      1.01,
+    // A broad amber-to-rose dusk band gives the architecture a readable edge.
+    final halo = Rect.fromCenter(
+      center: Offset(horizon.dx, h * 0.57),
+      width: w * 1.15,
+      height: h * 0.42,
+    );
+    canvas.drawOval(
+      halo,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFE4A968).withValues(alpha: 0.19 + energy * 0.07),
+            const Color(0xFFB96E62).withValues(alpha: 0.065),
+            const Color(0xFF101820).withValues(alpha: 0),
+          ],
+          stops: const [0, 0.42, 1],
+        ).createShader(halo),
+    );
+
+    // Quiet, low-contrast distant blocks establish a second depth plane.
+    const farBlocks = <(double, double, double)>[
+      (0.00, 0.47, 0.10),
+      (0.09, 0.51, 0.12),
+      (0.19, 0.45, 0.09),
+      (0.27, 0.50, 0.13),
+      (0.40, 0.46, 0.11),
+      (0.51, 0.50, 0.10),
+      (0.61, 0.45, 0.12),
+      (0.74, 0.49, 0.10),
+      (0.84, 0.46, 0.11),
+      (0.94, 0.50, 0.10),
     ];
-    for (var i = 0; i < farCenters.length; i++) {
-      final t = (i - 6).abs() / 6;
-      final x = farCenters[i] * w;
-      final towerH = h * (0.065 + 0.15 * t + sample(i * 2) * 0.035);
-      final towerW = w * (0.025 + 0.012 * t);
-      final rect = Rect.fromLTWH(
-          x - towerW / 2, vanishing.dy - towerH, towerW, towerH + h * 0.015);
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(w * 0.004)), farPaint);
-      if (i % 2 == 0 && w > 100 && h > 100) {
-        final light = Paint()
-          ..color = colorAt(0.74, energy: high, bass: bass)
-              .withValues(alpha: 0.16 + highEnergy * 0.12);
-        for (var row = 0; row < 3; row++) {
-          final yy = vanishing.dy - towerH + towerH * (0.28 + row * 0.2);
+    for (final block in farBlocks) {
+      canvas.drawRect(
+        Rect.fromLTRB(
+            w * block.$1, h * block.$2, w * (block.$1 + block.$3), waterline),
+        Paint()..color = const Color(0xFF202C35).withValues(alpha: 0.72),
+      );
+    }
+
+    // Midground silhouettes break the roofline into distinct masses.
+    const midBlocks = <(double, double, double)>[
+      (0.02, 0.405, 0.105),
+      (0.13, 0.365, 0.095),
+      (0.235, 0.425, 0.09),
+      (0.34, 0.385, 0.12),
+      (0.48, 0.42, 0.09),
+      (0.585, 0.355, 0.11),
+      (0.705, 0.405, 0.105),
+      (0.82, 0.37, 0.09),
+      (0.92, 0.415, 0.08),
+    ];
+    for (var i = 0; i < midBlocks.length; i++) {
+      final b = midBlocks[i];
+      final top = h * b.$2;
+      final rect = Rect.fromLTRB(w * b.$1, top, w * (b.$1 + b.$3), waterline);
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              i.isEven ? const Color(0xFF29343B) : const Color(0xFF24313A),
+              const Color(0xFF17222B),
+            ],
+          ).createShader(rect),
+      );
+      // A handful of regular, dim windows; leave most facades quiet.
+      final windowPaint = Paint()
+        ..color =
+            const Color(0xFFE8C58E).withValues(alpha: 0.20 + treble * 0.16);
+      final cols = math.max(1, (b.$3 * w / 20).floor());
+      final rows = math.min(5, ((waterline - top) / (h * 0.043)).floor());
+      final cellW = b.$3 * w / (cols + 1);
+      for (var row = 0; row < rows; row++) {
+        for (var col = 0; col < cols; col++) {
+          if ((row * 3 + col * 5 + i) % 4 == 0) continue;
+          final x = w * b.$1 + cellW * (col + 0.55);
+          final y = top + h * (0.035 + row * 0.043);
           canvas.drawRect(
-              Rect.fromLTWH(x - towerW * 0.12, yy, towerW * 0.24, h * 0.004),
-              light);
+              Rect.fromLTWH(x, y, math.max(1.0, cellW * 0.19), h * 0.009),
+              windowPaint);
         }
       }
     }
 
-    // Foreground city: controlled blocks with a stepped height envelope.
-    const blocks = 19;
-    final step = w / blocks;
-    final silhouette = Path()..moveTo(0, ground);
-    final roofs = <double>[];
-    final centers = <double>[];
-    for (var i = 0; i < blocks; i++) {
-      final x0 = i * step;
-      final centerDist = ((i + 0.5) / blocks - 0.5).abs() * 2;
-      final architecture = 0.12 + 0.23 * centerDist;
-      final spectrum = sample(i * (bands.isEmpty ? 0 : bands.length) ~/ blocks);
-      final height = h *
-          (architecture + spectrum * 0.075 + bassEnergy * 0.035) *
-          intensity *
-          (0.92 + 0.08 * boost.clamp(0.5, 1.8));
-      final roof =
-          (ground - height).clamp(h * 0.22, ground - h * 0.06).toDouble();
-      final inset = step * 0.12;
-      final left = x0 + inset;
-      final right = x0 + step * 0.88;
-      roofs.add(roof);
-      centers.add((left + right) * 0.5);
-      silhouette
-        ..lineTo(x0, ground)
-        ..lineTo(left, ground)
-        ..lineTo(left, roof + height * 0.12)
-        ..lineTo(left + (right - left) * 0.08, roof + height * 0.12)
-        ..lineTo(left + (right - left) * 0.08, roof)
-        ..lineTo(right - (right - left) * 0.08, roof)
-        ..lineTo(right - (right - left) * 0.08, roof + height * 0.12)
-        ..lineTo(right, roof + height * 0.12)
-        ..lineTo(right, ground);
-    }
-    silhouette
-      ..lineTo(w, h)
-      ..lineTo(0, h)
+    // Foreground landmarks: stepped shoulders and a slender tapered crown.
+    final towerTop = h * (0.245 - bassMotion * 0.012 * intensity);
+    final tower = Path()
+      ..moveTo(w * 0.675, waterline)
+      ..lineTo(w * 0.675, h * 0.37)
+      ..lineTo(w * 0.715, h * 0.37)
+      ..lineTo(w * 0.715, h * 0.32)
+      ..lineTo(w * 0.74, h * 0.32)
+      ..lineTo(w * 0.74, towerTop + h * 0.045)
+      ..lineTo(w * 0.765, towerTop)
+      ..lineTo(w * 0.79, towerTop + h * 0.045)
+      ..lineTo(w * 0.79, h * 0.32)
+      ..lineTo(w * 0.815, h * 0.32)
+      ..lineTo(w * 0.815, h * 0.37)
+      ..lineTo(w * 0.855, h * 0.37)
+      ..lineTo(w * 0.855, waterline)
       ..close();
-    final cityRect = Rect.fromLTWH(0, h * 0.2, w, h * 0.8);
-    canvas.drawPath(
-      silhouette,
+    canvas.drawPath(tower, Paint()..color = const Color(0xFF111A22));
+
+    final stepped = Path()
+      ..moveTo(w * 0.115, waterline)
+      ..lineTo(w * 0.115, h * 0.39)
+      ..lineTo(w * 0.205, h * 0.39)
+      ..lineTo(w * 0.205, h * 0.335)
+      ..lineTo(w * 0.245, h * 0.335)
+      ..lineTo(w * 0.245, h * 0.37)
+      ..lineTo(w * 0.32, h * 0.37)
+      ..lineTo(w * 0.32, h * 0.43)
+      ..lineTo(w * 0.375, h * 0.43)
+      ..lineTo(w * 0.375, waterline)
+      ..close();
+    canvas.drawPath(stepped, Paint()..color = const Color(0xFF141D25));
+
+    // Front row fills the skyline down to the water with varied roof heights.
+    const front = <(double, double, double)>[
+      (0.00, 0.43, 0.115),
+      (0.09, 0.47, 0.10),
+      (0.185, 0.405, 0.105),
+      (0.285, 0.46, 0.105),
+      (0.385, 0.425, 0.09),
+      (0.47, 0.475, 0.115),
+      (0.58, 0.435, 0.095),
+      (0.67, 0.47, 0.11),
+      (0.775, 0.415, 0.105),
+      (0.875, 0.455, 0.09),
+      (0.96, 0.42, 0.04),
+    ];
+    final frontPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          const Color(0xFF26323A),
+          const Color(0xFF18232B),
+          const Color(0xFF111820),
+        ],
+        stops: const [0, 0.43, 1],
+      ).createShader(Rect.fromLTWH(0, h * 0.40, w, waterline - h * 0.40));
+    for (final b in front) {
+      canvas.drawRect(
+          Rect.fromLTRB(w * b.$1, h * b.$2, w * (b.$1 + b.$3), waterline),
+          frontPaint);
+    }
+
+    final warm = Color.lerp(const Color(0xFFFFC477),
+        colorAt(0.60, energy: energy, bass: bass), 0.24)!;
+    // A crisp warm seam peeks through the gaps at the base of the buildings.
+    final seamPaint = Paint()
+      ..color = warm.withValues(alpha: 0.70 + bassEnergy * 0.16)
+      ..strokeWidth = math.max(1.0, math.min(2.4, h * 0.003));
+    canvas.drawLine(
+        Offset(w * 0.30, waterline), Offset(w * 0.69, waterline), seamPaint);
+
+    final water = Rect.fromLTWH(0, waterline, w, h - waterline);
+    canvas.drawRect(
+      water,
       Paint()
-        ..shader = LinearGradient(
+        ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [
-            colorAt(0.39, energy: high, bass: mid).withValues(alpha: 0.96),
-            colorAt(0.23, energy: energy, bass: bass).withValues(alpha: 0.96),
-            const Color(0xFF050712),
-          ],
-          stops: const [0, 0.46, 1],
-        ).createShader(cityRect),
+          colors: [Color(0xFF101B23), Color(0xFF080E15)],
+        ).createShader(water),
     );
 
-    // A few fine facade seams give scale and reinforce the perspective.
-    final seamPaint = Paint()
-      ..color = colorAt(0.5, energy: mid, bass: bass).withValues(alpha: 0.10)
-      ..strokeWidth = math.max(0.55, math.min(0.9, w / 700));
-    for (var i = 0; i < blocks; i += 2) {
-      final x = centers[i];
-      canvas.drawLine(Offset(x, roofs[i] + h * 0.035),
-          Offset(x, ground - h * 0.025), seamPaint);
+    // Broken, staggered horizontal ripples echo the skyline lights, not pillars.
+    final reflectionAlpha =
+        (0.23 + bassMotion * 0.14) * intensity.clamp(0.5, 1.5);
+    const reflectionColors = [
+      Color(0xFFE8B66F),
+      Color(0xFF83B9B2),
+      Color(0xFFB7A58A)
+    ];
+    for (var i = 0; i < 27; i++) {
+      final row = i ~/ 3;
+      final lane = i % 3;
+      final center =
+          (0.30 + lane * 0.20 + (row.isEven ? 0.025 : -0.02)).clamp(0.08, 0.92);
+      final y = waterline + h * (0.018 + row * 0.019 + lane * 0.004);
+      if (y > h * 0.985) continue;
+      final len = w * (0.025 + ((i * 7) % 5) * 0.009) * (1 + bassMotion * 0.28);
+      final x =
+          (w * center + (row.isEven ? 1 : -1) * len * 0.45).clamp(0.0, w - len);
+      final alpha = reflectionAlpha * (1 - row * 0.045).clamp(0.48, 1.0);
+      final thickness = math.max(1.0, h * (0.0022 + (i % 3) * 0.00055));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, len, thickness),
+          Radius.circular(thickness),
+        ),
+        Paint()..color = reflectionColors[lane].withValues(alpha: alpha),
+      );
     }
 
-    // Ordered perspective lanes converge cleanly at the horizon; bass controls
-    // their restrained brightness and treble adds a subtle moving shimmer.
-    final lane = Paint()
-      ..color = colorAt(0.58, energy: energy, bass: bass)
-          .withValues(alpha: 0.16 + bassEnergy * (0.13 + pulse * 0.08))
-      ..strokeWidth = math.max(0.7, math.min(1.25, w / 480));
-    for (var i = 0; i <= 8; i++) {
-      final bottomX = w * i / 8;
-      canvas.drawLine(vanishing, Offset(bottomX, h * 0.98), lane);
-    }
-    final cross = Paint()
-      ..color = colorAt(0.68, energy: high, bass: bass)
-          .withValues(alpha: 0.10 + highEnergy * 0.12)
-      ..strokeWidth = 0.65;
-    for (var row = 1; row <= 5; row++) {
-      final t = row / 6;
-      final y = vanishing.dy + (h * 0.98 - vanishing.dy) * t * t;
-      canvas.drawLine(Offset(w * (0.5 - 0.49 * t), y),
-          Offset(w * (0.5 + 0.49 * t), y), cross);
-    }
+    // Restrained architectural crown and roofline lights.
+    final accent = Paint()
+      ..color = const Color(0xFFFFD89E).withValues(alpha: 0.42 + treble * 0.28)
+      ..strokeWidth = math.max(0.8, math.min(1.5, w * 0.002));
+    canvas.drawLine(Offset(w * 0.765, towerTop),
+        Offset(w * 0.765, towerTop + h * 0.035), accent);
+    canvas.drawLine(
+        Offset(w * 0.205, h * 0.335), Offset(w * 0.245, h * 0.335), accent);
+    canvas.drawLine(
+        Offset(w * 0.585, h * 0.435), Offset(w * 0.64, h * 0.435), accent);
 
-    // Roof beacons and sparse musical windows, with deterministic audio-driven
-    // luminance rather than random flicker.
-    final windowPaint = Paint();
-    for (var i = 1; i < blocks; i += 2) {
-      final roof = roofs[i];
-      final x = centers[i];
-      final twinkle = 0.72 + 0.28 * math.sin(phase * 0.65 + i * 1.71);
-      final alpha = (0.18 + energy * 0.20 + highEnergy * 0.12) * twinkle;
-      windowPaint.color =
-          colorAt(0.77, energy: high, bass: mid).withValues(alpha: alpha);
-      final rows = roof < ground - h * 0.22 ? 3 : 2;
-      for (var row = 0; row < rows; row++) {
-        final y = roof + h * (0.085 + row * 0.055);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(
-            Rect.fromLTWH(
-                x - step * 0.10, y, step * 0.20, math.max(1.0, h * 0.008)),
-            const Radius.circular(1),
-          ),
-          windowPaint,
+    if (config.glow && config.glowRadius > 0) {
+      final glow = Paint()
+        ..color = warm.withValues(alpha: 0.09 + bassEnergy * 0.05)
+        ..maskFilter = MaskFilter.blur(
+          BlurStyle.normal,
+          (config.glowRadius * 0.12).clamp(0.0, 3.0).toDouble(),
         );
-      }
-      canvas.drawCircle(
-          Offset(x, roof - h * 0.009), math.max(0.8, w * 0.0018), windowPaint);
+      canvas.drawLine(
+        Offset(w * 0.34, waterline),
+        Offset(w * 0.65, waterline),
+        glow..strokeWidth = math.max(1.0, h * 0.009),
+      );
     }
-
-    // Horizon glow binds the city layers without a hard bright outline.
-    final horizon = Paint()
-      ..color = colorAt(0.56, energy: energy, bass: bass)
-          .withValues(alpha: 0.19 + pulse * bassEnergy * 0.13)
-      ..strokeWidth = math.max(0.7, math.min(1.2, h / 380));
-    canvas.drawLine(Offset(0, vanishing.dy), Offset(w, vanishing.dy), horizon);
   }
 }
