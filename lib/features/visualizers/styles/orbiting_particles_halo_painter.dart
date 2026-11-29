@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../base/visualizer_painter.dart';
 
-/// A refined orbital system centered on a responsive luminous nucleus.
+/// A dimensional orbital system centered on a responsive luminous nucleus.
 class OrbitingParticlesHaloPainter extends VisualizerPainter {
   OrbitingParticlesHaloPainter(super.data, super.config, super.theme);
 
@@ -32,146 +32,184 @@ class OrbitingParticlesHaloPainter extends VisualizerPainter {
         : 1.0;
     final bands = data.values;
 
-    // Three separated orbital planes; the middle track is intentionally quiet.
+    // Asymmetric, interrupted orbital tracks read as inclined paths, not rings.
+    const orbitRadii = [0.258, 0.316, 0.373];
+    const eccentricities = [0.76, 0.62, 0.70];
+    const inclinations = [0.20, -0.46, 0.34];
+    const tilts = [-0.32, 0.43, 0.12];
+    const orbitColors = [0.30, 0.59, 0.83];
     for (var lane = 0; lane < 3; lane++) {
-      final depth = lane / 2;
       final rx = minDimension *
-          (0.235 + depth * 0.135) *
-          (1.0 + bassDrive * (lane == 0 ? 0.018 : 0.008));
-      final ry = rx * (0.42 + depth * 0.10 + high * 0.025);
-      final tilt = phase * (lane == 1 ? -0.038 : 0.045) + lane * 0.64;
-      final oval = Rect.fromCenter(
-        center: Offset.zero,
-        width: rx * 2,
-        height: ry * 2,
-      );
-      final color = colorAt(0.26 + depth * 0.48, energy: energy, bass: bass);
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.rotate(tilt);
-      canvas.drawOval(
-        oval,
+          orbitRadii[lane] *
+          (1 + bassDrive * (lane == 0 ? 0.018 : 0.009));
+      final ry = rx * eccentricities[lane] * (1 + high * 0.018);
+      final inclination = inclinations[lane];
+      final tilt = tilts[lane] + phase * (lane == 1 ? -0.012 : 0.018);
+      final color = colorAt(orbitColors[lane], energy: energy, bass: bass);
+      final path = Path();
+      final starts = [0.06 + lane * 0.75, 3.54 + lane * 0.49];
+      final sweeps = [1.30 + mid * 0.12, 1.08 + high * 0.10];
+      for (var segment = 0; segment < starts.length; segment++) {
+        const samples = 20;
+        for (var step = 0; step <= samples; step++) {
+          final theta = starts[segment] + sweeps[segment] * step / samples;
+          final point = _orbitPoint(
+            theta,
+            rx,
+            ry,
+            eccentricities[lane],
+            inclination,
+            tilt,
+            center,
+          );
+          if (step == 0) {
+            path.moveTo(point.dx, point.dy);
+          } else {
+            path.lineTo(point.dx, point.dy);
+          }
+        }
+      }
+      canvas.drawPath(
+        path,
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = lane == 1 ? 0.65 : 0.9
-          ..color = color.withValues(alpha: 0.075 + energy * 0.045),
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = lane == 1 ? 0.72 : 0.88
+          ..color = color.withValues(alpha: 0.12 + energy * 0.055),
       );
-      final arcPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeWidth = 0.8 + high * 0.45
-        ..color = color.withValues(alpha: 0.18 + high * 0.13 + mid * 0.04);
-      canvas.drawArc(
-        oval,
-        phase * (lane == 1 ? -0.12 : 0.16) + lane * 1.6,
-        0.38 + mid * 0.18,
-        false,
-        arcPaint,
-      );
-      canvas.restore();
     }
 
-    // Five distinct satellites use separate spectral regions and orbital rates.
-    const satelliteCount = 5;
-    for (var i = 0; i < satelliteCount; i++) {
-      final bandValue = bands.isEmpty
-          ? 0.0
-          : _unit(
-              bands[(i * (bands.length ~/ satelliteCount) + bands.length ~/ 7) %
-                  bands.length],
-            );
-      final lane = i % 3;
+    // Four intentionally staggered satellites respond to distinct band samples.
+    const satelliteLanes = [0, 1, 2, 1];
+    const phaseOffsets = [0.18, 2.20, 4.17, 5.18];
+    const directions = [1.0, -1.0, 1.0, 1.0];
+    final satellites = <_Satellite>[];
+    for (var i = 0; i < satelliteLanes.length; i++) {
+      final lane = satelliteLanes[i];
+      final bandValue =
+          bands.isEmpty ? 0.0 : _unit(bands[(i * 7 + 3) % bands.length]);
       final rx = minDimension *
-          (0.255 + lane * 0.052) *
-          (1.0 + bassDrive * (lane == 0 ? 0.016 : 0.007));
-      final ry = rx * (0.44 + lane * 0.045 + high * 0.025);
-      final rotation = phase * (lane == 1 ? -0.038 : 0.045) + lane * 0.64;
-      final speed = 0.19 +
-          high * 0.11 +
-          bandValue * 0.06 +
-          (lane == 0 ? bass * 0.025 : 0.0);
-      final direction = i == 2 ? -1.0 : 1.0;
-      final angle =
-          phase * speed * direction + i * math.pi * 2 / satelliteCount;
-      final local = Offset(math.cos(angle) * rx, math.sin(angle) * ry);
-      final position = center +
-          Offset(
-            local.dx * math.cos(rotation) - local.dy * math.sin(rotation),
-            local.dx * math.sin(rotation) + local.dy * math.cos(rotation),
-          );
-      final spectral = (0.18 + lane * 0.18 + high * 0.22 + bandValue * 0.24)
-          .clamp(0.0, 1.0)
-          .toDouble();
-      final color = colorAt(spectral, energy: energy, bass: bass);
-      final radius = (minDimension *
-                  (0.0042 +
-                      bandValue * 0.002 +
-                      high * 0.0015 +
-                      (lane == 0 ? bassDrive * 0.001 : 0.0)))
-              .clamp(0.7, math.max(0.7, minDimension * 0.014))
-              .toDouble() *
-          intensity.clamp(0.7, 1.5).toDouble();
-
-      // Fine luminous wake points backward along the orbit, not a broad trail.
-      final tailAngle = angle - direction * 0.09;
-      final tailLocal =
-          Offset(math.cos(tailAngle) * rx, math.sin(tailAngle) * ry);
-      final tail = center +
-          Offset(
-            tailLocal.dx * math.cos(rotation) -
-                tailLocal.dy * math.sin(rotation),
-            tailLocal.dx * math.sin(rotation) +
-                tailLocal.dy * math.cos(rotation),
-          );
+          orbitRadii[lane] *
+          (1 + bassDrive * (lane == 0 ? 0.018 : 0.009));
+      final ry = rx * eccentricities[lane] * (1 + high * 0.018);
+      final inclination = inclinations[lane];
+      final tilt = tilts[lane] + phase * (lane == 1 ? -0.012 : 0.018);
+      final speed = 0.34 +
+          high * 0.075 +
+          bandValue * 0.045 +
+          (lane == 0 ? bass * 0.018 : 0.0);
+      final direction = directions[i];
+      final angle = phase * speed * direction + phaseOffsets[i];
+      final position = _orbitPoint(
+        angle,
+        rx,
+        ry,
+        eccentricities[lane],
+        inclination,
+        tilt,
+        center,
+      );
+      final depth = math.sin(angle) * math.sin(inclination);
+      final radius = minDimension *
+          (0.0052 +
+              bandValue * 0.0015 +
+              high * 0.0009 +
+              (lane == 0 ? bassDrive * 0.0008 : 0.0)) *
+          (0.84 + (depth + 1) * 0.12) *
+          intensity.clamp(0.75, 1.35).toDouble();
+      satellites.add(
+        _Satellite(
+          position: position,
+          radius: radius
+              .clamp(0.72, math.max(0.72, minDimension * 0.012))
+              .toDouble(),
+          depth: depth,
+          angle: angle,
+          direction: direction,
+          rx: rx,
+          ry: ry,
+          eccentricity: eccentricities[lane],
+          inclination: inclination,
+          tilt: tilt,
+          color: colorAt(
+            (0.24 + lane * 0.17 + high * 0.14 + bandValue * 0.17)
+                .clamp(0.0, 1.0)
+                .toDouble(),
+            energy: energy,
+            bass: bass,
+          ),
+          band: bandValue,
+        ),
+      );
+    }
+    satellites.sort((a, b) => a.depth.compareTo(b.depth));
+    for (final satellite in satellites) {
+      final depthLight =
+          (0.70 + (satellite.depth + 1) * 0.15).clamp(0.55, 1.0).toDouble();
+      final radius = satellite.radius;
+      // The wake is the backward tangent of the same projected orbit.
+      final tailAngle = satellite.angle - satellite.direction * 0.12;
+      final tail = _orbitPoint(
+        tailAngle,
+        satellite.rx,
+        satellite.ry,
+        satellite.eccentricity,
+        satellite.inclination,
+        satellite.tilt,
+        center,
+      );
       canvas.drawLine(
         tail,
-        position,
+        satellite.position,
         Paint()
-          ..color = color.withValues(alpha: 0.28 + energy * 0.14)
-          ..strokeWidth = 0.55
+          ..color = satellite.color.withValues(
+            alpha: (0.18 + energy * 0.10) * depthLight,
+          )
+          ..strokeWidth = 0.48 + satellite.band * 0.22
           ..strokeCap = StrokeCap.round,
       );
       if (config.glow && config.glowRadius > 0) {
-        final haloRadius = radius * (2.8 + energy * 0.8);
-        final haloBounds =
-            Rect.fromCircle(center: position, radius: haloRadius);
+        final haloRadius = radius * 2.7;
+        final bounds =
+            Rect.fromCircle(center: satellite.position, radius: haloRadius);
         canvas.drawCircle(
-          position,
+          satellite.position,
           haloRadius,
           Paint()
             ..shader = RadialGradient(
               colors: [
-                color.withValues(alpha: 0.17 + energy * 0.10),
-                color.withValues(alpha: 0.045),
+                satellite.color.withValues(alpha: 0.12 * depthLight),
+                satellite.color.withValues(alpha: 0.035),
                 Colors.transparent,
               ],
-              stops: const [0.0, 0.46, 1.0],
-            ).createShader(haloBounds)
+              stops: const [0.0, 0.48, 1.0],
+            ).createShader(bounds)
             ..blendMode = BlendMode.screen,
         );
       }
-      final coreBounds = Rect.fromCircle(center: position, radius: radius);
+      final coreBounds =
+          Rect.fromCircle(center: satellite.position, radius: radius);
       canvas.drawCircle(
-        position,
+        satellite.position,
         radius,
         Paint()
           ..shader = RadialGradient(
             colors: [
-              Colors.white.withValues(alpha: 0.96),
-              color.withValues(alpha: 0.92),
-              color.withValues(alpha: 0.44),
+              Colors.white.withValues(alpha: 0.82 + depthLight * 0.14),
+              satellite.color.withValues(alpha: 0.90 * depthLight),
+              satellite.color.withValues(alpha: 0.42 * depthLight),
             ],
             stops: const [0.0, 0.52, 1.0],
           ).createShader(coreBounds),
       );
     }
 
-    // Compact energy nucleus with a breathing corona and restrained bloom.
-    final coreRadius =
-        minDimension * (0.021 + bassDrive * 0.0028 + mid * 0.001);
-    final coreColor = colorAt(0.54 + high * 0.25, energy: energy, bass: bass);
+    // Compact nucleus with restrained bloom and an audio-reactive rim.
+    final coreRadius = minDimension *
+        (0.023 + bassDrive * 0.0025 + mid * 0.0012 + energy * 0.001);
+    final coreColor = colorAt(0.56 + high * 0.20, energy: energy, bass: bass);
     if (config.glow && config.glowRadius > 0) {
-      final bloomRadius = coreRadius * (3.5 + energy * 0.8);
+      final bloomRadius = coreRadius * 3.25;
       final bounds = Rect.fromCircle(center: center, radius: bloomRadius);
       canvas.drawCircle(
         center,
@@ -179,11 +217,11 @@ class OrbitingParticlesHaloPainter extends VisualizerPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              coreColor.withValues(alpha: 0.23 + energy * 0.12),
-              coreColor.withValues(alpha: 0.06),
+              coreColor.withValues(alpha: 0.19 + energy * 0.08),
+              coreColor.withValues(alpha: 0.045),
               Colors.transparent,
             ],
-            stops: const [0.0, 0.42, 1.0],
+            stops: const [0.0, 0.44, 1.0],
           ).createShader(bounds)
           ..blendMode = BlendMode.screen,
       );
@@ -204,27 +242,75 @@ class OrbitingParticlesHaloPainter extends VisualizerPainter {
     );
     canvas.drawCircle(
       center,
-      coreRadius * 1.8,
+      coreRadius * 1.72,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.75 + high * 0.42
-        ..color = coreColor.withValues(alpha: 0.28 + energy * 0.16),
+        ..strokeWidth = 0.72 + high * 0.35
+        ..color = coreColor.withValues(alpha: 0.24 + energy * 0.12),
     );
-    final corona = Rect.fromCircle(center: center, radius: coreRadius * 2.45);
+    final corona = Rect.fromCircle(center: center, radius: coreRadius * 2.28);
     canvas.drawArc(
       corona,
-      phase * 0.28,
-      math.pi * (0.42 + high * 0.15),
+      phase * 0.22,
+      math.pi * (0.39 + high * 0.12),
       false,
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeWidth = 0.8
         ..color = colorAt(0.92, energy: energy, bass: bass)
-            .withValues(alpha: 0.24 + high * 0.2),
+            .withValues(alpha: 0.22 + high * 0.15),
     );
+  }
+
+  Offset _orbitPoint(
+    double angle,
+    double rx,
+    double ry,
+    double eccentricity,
+    double inclination,
+    double tilt,
+    Offset center,
+  ) {
+    // Focus offset gives each ellipse a visible periapsis.
+    final x = rx * (math.cos(angle) - eccentricity * 0.16);
+    final y = ry * math.sin(angle);
+    final projectedY = y * math.cos(inclination);
+    final rotatedX = x * math.cos(tilt) - projectedY * math.sin(tilt);
+    final rotatedY = x * math.sin(tilt) + projectedY * math.cos(tilt);
+    return center + Offset(rotatedX, rotatedY);
   }
 
   double _unit(double value) =>
       value.isFinite ? value.clamp(0.0, 1.0).toDouble() : 0.0;
+}
+
+class _Satellite {
+  const _Satellite({
+    required this.position,
+    required this.radius,
+    required this.depth,
+    required this.angle,
+    required this.direction,
+    required this.rx,
+    required this.ry,
+    required this.eccentricity,
+    required this.inclination,
+    required this.tilt,
+    required this.color,
+    required this.band,
+  });
+
+  final Offset position;
+  final double radius;
+  final double depth;
+  final double angle;
+  final double direction;
+  final double rx;
+  final double ry;
+  final double eccentricity;
+  final double inclination;
+  final double tilt;
+  final Color color;
+  final double band;
 }

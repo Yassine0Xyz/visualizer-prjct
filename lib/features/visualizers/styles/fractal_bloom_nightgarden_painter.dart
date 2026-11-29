@@ -1,8 +1,10 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+
 import '../base/visualizer_painter.dart';
 
-/// A restrained, audio-reactive botanical scene for the night garden.
+/// A quiet, audio-reactive botanical scene with connected, layered growth.
 class FractalBloomNightGardenPainter extends VisualizerPainter {
   FractalBloomNightGardenPainter(super.data, super.config, super.theme);
 
@@ -20,6 +22,7 @@ class FractalBloomNightGardenPainter extends VisualizerPainter {
     final w = size.width;
     final h = size.height;
     final m = math.min(w, h);
+    if (m < 1) return;
     final rect = Offset.zero & size;
     final energy = _unit(data.energy);
     final bass = _unit(data.bass);
@@ -28,6 +31,7 @@ class FractalBloomNightGardenPainter extends VisualizerPainter {
     final phase = data.phase.isFinite ? data.phase : 0.0;
     final values = data.values;
     final previous = data.previousValues;
+
     double band(double t) {
       if (values.isEmpty) return 0;
       final i = ((values.length - 1) * t).round().clamp(0, values.length - 1);
@@ -36,217 +40,274 @@ class FractalBloomNightGardenPainter extends VisualizerPainter {
     }
 
     canvas.drawRect(
-        rect,
-        Paint()
-          ..shader = RadialGradient(
-            center: const Alignment(0, -.42),
-            radius: 1.22,
-            colors: [
-              const Color(0xFF132638),
-              const Color(0xFF07101B),
-              const Color(0xFF03070D)
-            ],
-            stops: const [0, .58, 1],
-          ).createShader(rect));
-    final moonCenter = Offset(w * .72, h * .24);
-    final moonRect = Rect.fromCircle(center: moonCenter, radius: m * .32);
-    canvas.drawCircle(
-        moonCenter,
-        m * .32,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            colorAt(.56, energy: energy, bass: bass)
-                .withValues(alpha: .13 + energy * .08),
-            Colors.transparent,
-          ]).createShader(moonRect)
-          ..blendMode = BlendMode.screen);
-    canvas.drawCircle(
-        moonCenter,
-        m * .105,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            const Color(0xFFCFD8C3),
-            const Color(0xFF71899A).withValues(alpha: .12),
-            Colors.transparent,
-          ], stops: const [
-            0,
-            .58,
-            1
-          ]).createShader(
-              Rect.fromCircle(center: moonCenter, radius: m * .105)));
+      rect,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(0, -.42),
+          radius: 1.22,
+          colors: const [
+            Color(0xFF142638),
+            Color(0xFF08111B),
+            Color(0xFF03070D),
+          ],
+          stops: const [0, .58, 1],
+        ).createShader(rect),
+    );
 
-    final horizon = h * .76;
+    // Moonlight is a quiet source behind the growth, not a competing spotlight.
+    final moon = Offset(w * .72, h * .23);
+    final moonHalo = Rect.fromCircle(center: moon, radius: m * .31);
+    canvas.drawCircle(
+      moon,
+      m * .31,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          colorAt(.56, energy: energy, bass: bass)
+              .withValues(alpha: .10 + energy * .055),
+          Colors.transparent,
+        ]).createShader(moonHalo)
+        ..blendMode = BlendMode.screen,
+    );
+    final moonDisk = Rect.fromCircle(center: moon, radius: m * .072);
+    canvas.drawCircle(
+      moon,
+      m * .072,
+      Paint()
+        ..shader = RadialGradient(
+          colors: const [
+            Color(0xFFC8D4C7),
+            Color(0xFF8CA1A3),
+            Color(0x008CA1A3)
+          ],
+          stops: const [0, .68, 1],
+        ).createShader(moonDisk),
+    );
+
+    // A shallow humidity veil recedes behind the plants.
+    final horizon = h * .77;
+    final mistRect = Rect.fromLTWH(0, horizon - h * .075, w, h * .15);
     canvas.drawRect(
-        Rect.fromLTWH(0, horizon - h * .11, w, h * .22),
-        Paint()
-          ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                const Color(0x003E6B68),
-                const Color(0x333E6B68),
-                const Color(0x003E6B68)
-              ]).createShader(Rect.fromLTWH(0, horizon - h * .11, w, h * .22))
-          ..blendMode = BlendMode.screen);
+      mistRect,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Color(0x003B6866),
+            Color(0x183B6866),
+            Color(0x103B6866),
+            Color(0x003B6866),
+          ],
+          stops: const [0, .42, .64, 1],
+        ).createShader(mistRect)
+        ..blendMode = BlendMode.screen,
+    );
 
-    void stem(Offset start, double angle, double length, double thickness,
-        int seed, int depth, double alpha) {
-      if (length < m * .014) return;
-      final swing = math.sin(phase * (.19 + depth * .025) + seed * 1.7) *
-          (.025 + mid * .045);
-      final a = angle + swing;
-      final end = start + Offset(math.cos(a), math.sin(a)) * length;
+    final tips = <({Offset point, double vigor, int seed})>[];
+    final sensitivity = config.sensitivity.isFinite
+        ? config.sensitivity.clamp(.2, 4.0).toDouble()
+        : 1.0;
+    final audioScale = (sensitivity / 1.4).clamp(.55, 1.5).toDouble();
+
+    // Every new limb begins on its parent. Local spectral samples modulate only
+    // that limb's reach and flex, so the whole garden does not pulse as one.
+    void stem(
+      Offset start,
+      double angle,
+      double length,
+      double thickness,
+      int seed,
+      int depth,
+      double opacity,
+      double vigor,
+    ) {
+      if (length < m * .017 || depth < 0) return;
+      final localBand = band((seed * .173 + depth * .19) % 1);
+      final localMid = (mid * .58 + localBand * .42).clamp(0.0, 1.0);
+      final localBass = (bass * .68 + band(.08 + (seed.abs() % 4) * .035) * .32)
+          .clamp(0.0, 1.0);
+      final sway = math.sin(phase * (.12 + depth * .018) + seed * 1.71) *
+          (.012 + localMid * .024) *
+          audioScale;
+      final expansion = 1 + localBass * .045 * audioScale;
+      final a = angle + sway;
+      final end =
+          start + Offset(math.cos(a), math.sin(a)) * (length * expansion);
       final normal = Offset(-math.sin(a), math.cos(a));
       final bend = normal *
           length *
-          (.07 + mid * .035 + math.sin(phase * .13 + seed) * .012);
+          (.045 +
+              localMid * .06 * audioScale +
+              math.sin(phase * .075 + seed * 1.13) * .008);
       final path = Path()
         ..moveTo(start.dx, start.dy)
         ..cubicTo(
-            start.dx + (end.dx - start.dx) * .29 + bend.dx,
-            start.dy + (end.dy - start.dy) * .29 + bend.dy,
-            start.dx + (end.dx - start.dx) * .72 + bend.dx * .45,
-            start.dy + (end.dy - start.dy) * .72 + bend.dy * .45,
-            end.dx,
-            end.dy);
-      final tint = colorAt(.22 + depth * .12 + band((seed * .17) % 1) * .18,
-          energy: energy, bass: bass);
+          start.dx + (end.dx - start.dx) * .30 + bend.dx,
+          start.dy + (end.dy - start.dy) * .30 + bend.dy,
+          start.dx + (end.dx - start.dx) * .72 + bend.dx * .42,
+          start.dy + (end.dy - start.dy) * .72 + bend.dy * .42,
+          end.dx,
+          end.dy,
+        );
+      final tint = colorAt(
+        .24 + depth * .12 + localBand * .16,
+        energy: energy,
+        bass: bass,
+      );
       if (config.glow && depth > 0) {
         canvas.drawPath(
-            path,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..strokeWidth = thickness * 2.8
-              ..color = tint.withValues(alpha: .055 + energy * .045)
-              ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.2)
-              ..blendMode = BlendMode.screen);
-      }
-      canvas.drawPath(
           path,
           Paint()
             ..style = PaintingStyle.stroke
             ..strokeCap = StrokeCap.round
-            ..strokeWidth = thickness
-            ..shader = LinearGradient(colors: [
-              const Color(0xFF172B2B).withValues(alpha: alpha),
-              tint.withValues(alpha: alpha * .8),
-              const Color(0xFF718577).withValues(alpha: alpha * .62),
-            ]).createShader(Rect.fromPoints(start, end)));
-      // A few intentional forks, not a recursive fractal.
-      if (depth == 2) {
-        stem(end, a - .62, length * .55, thickness * .57, seed + 3, 1,
-            alpha * .92);
-        stem(end, a + .68, length * .48, thickness * .52, seed + 7, 1,
-            alpha * .88);
-      } else if (depth == 1 && seed % 2 == 0) {
-        stem(end, a - .42, length * .52, thickness * .48, seed + 2, 0,
-            alpha * .72);
+            ..strokeWidth = thickness * 2.15
+            ..color = tint.withValues(alpha: .035 + localBass * .024)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.6)
+            ..blendMode = BlendMode.screen,
+        );
       }
-    }
-
-    final growth = .91 +
-        bass * .10 +
-        band(.12) * .035 +
-        math.sin(phase * .11) * (.012 + energy * .012);
-    final roots = <Offset>[
-      Offset(w * .10, h * 1.03),
-      Offset(w * .36, h * 1.05),
-      Offset(w * .67, h * 1.04),
-      Offset(w * .91, h * 1.02),
-    ];
-    final angles = <double>[-1.18, -1.73, -1.43, -1.98];
-    for (var i = 0; i < roots.length; i++) {
-      stem(roots[i], angles[i], m * (.29 + (i.isEven ? .07 : 0)) * growth,
-          m * (.012 + bass * .004) * (i == 1 || i == 2 ? 1 : .8), i, 2, .88);
-    }
-
-    final buds = <Offset>[
-      Offset(w * .20, h * .46),
-      Offset(w * .43, h * .34),
-      Offset(w * .61, h * .49),
-      Offset(w * .82, h * .40),
-      Offset(w * .34, h * .60),
-    ];
-    for (var i = 0; i < buds.length; i++) {
-      final p = buds[i];
-      final pulse = (bass * .18 + band(.2 + i * .13) * .12 + energy * .09)
-          .clamp(0.0, .34)
-          .toDouble();
-      final radius = m * (.012 + pulse * .045);
-      final color = colorAt(.45 + i * .105, energy: energy, bass: bass);
-      if (config.glow) {
-        canvas.drawCircle(
-            p,
-            radius * 3.3,
-            Paint()
-              ..shader = RadialGradient(colors: [
-                color.withValues(alpha: .24 + pulse * .3),
-                Colors.transparent
-              ]).createShader(Rect.fromCircle(center: p, radius: radius * 3.3))
-              ..blendMode = BlendMode.screen);
-      }
-      final bud = Path()
-        ..moveTo(p.dx, p.dy + radius * 1.25)
-        ..quadraticBezierTo(
-            p.dx - radius * 1.18, p.dy + radius * .1, p.dx, p.dy - radius * 1.3)
-        ..quadraticBezierTo(p.dx + radius * 1.12, p.dy + radius * .12, p.dx,
-            p.dy + radius * 1.25)
-        ..close();
       canvas.drawPath(
-          bud,
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = thickness
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0xFF142326).withValues(alpha: opacity),
+              tint.withValues(alpha: opacity * .92),
+              const Color(0xFF84927C).withValues(alpha: opacity * .76),
+            ],
+          ).createShader(Rect.fromPoints(start, end)),
+      );
+
+      if (depth == 0) {
+        tips.add(
+            (point: end, vigor: vigor * (.48 + localBand * .52), seed: seed));
+        return;
+      }
+      // Offset branch origins and unequal angles make a coherent, asymmetrical
+      // crown rather than a repeated fork pattern.
+      if (depth == 2) {
+        final node = start + (end - start) * (.62 + (seed % 3) * .035);
+        stem(node, a - .66 + (seed.isEven ? .08 : -.04), length * .55,
+            thickness * .56, seed + 3, 1, opacity * .88, vigor * .88);
+        stem(end, a + .43 + (seed.isOdd ? .14 : -.08), length * .47,
+            thickness * .51, seed + 7, 1, opacity * .82, vigor * .84);
+      } else {
+        if (seed % 3 != 1) {
+          final node = start + (end - start) * .69;
+          stem(node, a - .48 + (seed.isOdd ? .12 : -.06), length * .53,
+              thickness * .49, seed + 2, 0, opacity * .77, vigor * .78);
+        }
+        tips.add(
+            (point: end, vigor: vigor * (.5 + localBand * .5), seed: seed));
+      }
+    }
+
+    final growth = 1 + bass * .055 * audioScale + band(.12) * .018;
+    // Main growth rises from one shared root crown; shorter outer shoots frame it.
+    stem(Offset(w * .48, h * 1.015), -1.73, m * .39 * growth, m * .014, 11, 2,
+        .96, .95);
+    stem(Offset(w * .46, h * 1.018), -1.32, m * .34 * growth, m * .011, 23, 2,
+        .86, .80);
+    stem(Offset(w * .51, h * 1.02), -2.08, m * .32 * growth, m * .010, 37, 2,
+        .82, .76);
+    // Receding silhouettes establish a garden edge without competing for detail.
+    stem(Offset(w * .10, h * 1.04), -1.42, m * .24, m * .008, 51, 1, .29, .45);
+    stem(Offset(w * .88, h * 1.04), -1.82, m * .26, m * .008, 63, 1, .31, .48);
+
+    // Only branch endpoints receive buds, whose opening is driven by local bands.
+    for (var i = 0; i < tips.length; i++) {
+      final tip = tips[i];
+      final wake =
+          (tip.vigor * .42 + high * .20 + mid * .13).clamp(0.0, 1.0).toDouble();
+      final opening = (.34 + wake * .66).clamp(.32, 1.0).toDouble();
+      final radius = m * (.008 + wake * .009);
+      final p = tip.point;
+      final color = colorAt(.43 + (i % 4) * .11, energy: energy, bass: bass);
+      if (config.glow && wake > .2) {
+        final r = radius * 2.7;
+        canvas.drawCircle(
+          p,
+          r,
           Paint()
             ..shader = RadialGradient(colors: [
-              const Color(0xFFF4E8C8).withValues(alpha: .94),
-              color.withValues(alpha: .9),
-              color.withValues(alpha: .34),
-            ], stops: const [
-              0,
-              .28,
-              1
-            ]).createShader(Rect.fromCircle(center: p, radius: radius * 1.4)));
+              color.withValues(alpha: .12 + wake * .10),
+              Colors.transparent,
+            ]).createShader(Rect.fromCircle(center: p, radius: r))
+            ..blendMode = BlendMode.screen,
+        );
+      }
+      final bud = Path()
+        ..moveTo(p.dx, p.dy + radius)
+        ..quadraticBezierTo(p.dx - radius * opening, p.dy + radius * .12, p.dx,
+            p.dy - radius * 1.2)
+        ..quadraticBezierTo(
+            p.dx + radius * opening, p.dy + radius * .12, p.dx, p.dy + radius)
+        ..close();
+      canvas.drawPath(
+        bud,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              const Color(0xFFE6E4C9).withValues(alpha: .76 + wake * .18),
+              color.withValues(alpha: .72 + wake * .2),
+              color.withValues(alpha: .26),
+            ],
+            stops: const [0, .36, 1],
+          ).createShader(Rect.fromCircle(center: p, radius: radius * 1.3)),
+      );
       canvas.drawCircle(
-          p, radius * .18, Paint()..color = Colors.white.withValues(alpha: .8));
+        p,
+        radius * .13,
+        Paint()
+          ..color = const Color(0xFFFFF6D9).withValues(alpha: .28 + wake * .5),
+      );
     }
 
-    if (config.particles && m > 45) {
+    if (config.particles && m > 50) {
       const dew = <Offset>[
-        Offset(.13, .29),
-        Offset(.29, .20),
-        Offset(.53, .25),
-        Offset(.91, .31),
-        Offset(.75, .57),
-        Offset(.08, .63)
+        Offset(.16, .28),
+        Offset(.32, .19),
+        Offset(.58, .25),
+        Offset(.91, .34),
+        Offset(.76, .57),
+        Offset(.08, .62),
       ];
       for (var i = 0; i < dew.length; i++) {
         final p = Offset(w * dew[i].dx, h * dew[i].dy);
         final alpha =
-            (.18 + high * .28 + math.sin(phase * .24 + i * 2.1).abs() * .12)
-                .clamp(0.0, .58)
+            (.12 + high * .16 + math.sin(phase * .2 + i * 2.1).abs() * .07)
+                .clamp(0.0, .38)
                 .toDouble();
-        final r = m * (.0015 + high * .0012);
-        canvas.drawCircle(p, r,
-            Paint()..color = const Color(0xFFD8E8D8).withValues(alpha: alpha));
+        canvas.drawCircle(
+          p,
+          m * .0014,
+          Paint()..color = const Color(0xFFD8E8D8).withValues(alpha: alpha),
+        );
       }
     }
 
-    final foreground = Path()
-      ..moveTo(0, h * .94)
-      ..quadraticBezierTo(w * .18, h * .84, w * .35, h)
+    final ground = Path()
+      ..moveTo(0, h * .93)
+      ..quadraticBezierTo(w * .17, h * .88, w * .34, h)
       ..lineTo(0, h)
       ..close();
-    final right = Path()
+    final farGround = Path()
       ..moveTo(w, h * .91)
-      ..quadraticBezierTo(w * .78, h * .86, w * .65, h)
+      ..quadraticBezierTo(w * .82, h * .86, w * .67, h)
       ..lineTo(w, h)
       ..close();
-    final silhouette = Paint()
+    final groundPaint = Paint()
       ..shader = LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: const [Color(0xFF122322), Color(0xFF050B10)])
-          .createShader(Rect.fromLTWH(0, h * .84, w, h * .16));
-    canvas.drawPath(foreground, silhouette);
-    canvas.drawPath(right, silhouette);
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: const [Color(0xFF152624), Color(0xFF050B10)],
+      ).createShader(Rect.fromLTWH(0, h * .84, w, h * .16));
+    canvas.drawPath(ground, groundPaint);
+    canvas.drawPath(farGround, groundPaint);
   }
 }
