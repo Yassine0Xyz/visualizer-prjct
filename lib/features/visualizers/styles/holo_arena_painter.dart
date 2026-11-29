@@ -14,12 +14,11 @@ class HoloArenaPainter extends VisualizerPainter {
     paintBackground(canvas, size);
 
     final minDim = math.min(size.width, size.height);
-    if (!minDim.isFinite || minDim < 8) return;
+    if (minDim < 8) return;
     final sensitivity = _safe(config.sensitivity, fallback: 1).clamp(0.0, 4.0);
     final intensity = _safe(config.intensity, fallback: 1).clamp(0.0, 2.5);
-    final bass = _unit(data.bass *
-        sensitivity *
-        _safe(config.bassBoost, fallback: 1).clamp(0.0, 3.0));
+    final bass =
+        _unit(data.bass * sensitivity * _safe(config.bassBoost, fallback: 1));
     final mid = _unit(data.mid * sensitivity);
     final high = _unit(data.high * sensitivity);
     final energy = _unit(data.energy * sensitivity);
@@ -28,225 +27,134 @@ class HoloArenaPainter extends VisualizerPainter {
     final cool = colorAt(0.08 + high * 0.16, energy: energy, bass: bass);
 
     final cx = size.width * 0.5;
-    final platformW = math.min(size.width * 0.86, minDim * 1.24);
-    final platformH = math.min(size.height * 0.25, minDim * 0.30);
-    final platformY = size.height * 0.755;
-    final deck = Rect.fromCenter(
+    final platformY = size.height * 0.72;
+    final center = Offset(cx, size.height * 0.43);
+    final platformW = math.min(size.width * 0.84, minDim * 1.18);
+    final platformH = math.min(size.height * 0.34, minDim * 0.43);
+    final platform = Rect.fromCenter(
       center: Offset(cx, platformY),
       width: platformW,
       height: platformH,
     );
-    final lipDepth = math.min(minDim * 0.038, size.height * 0.042);
-    final lowerLip = deck.shift(Offset(0, lipDepth));
-    final reactorCenter = Offset(cx, size.height * 0.405);
 
-    // Sparse perspective cues keep attention on the platform silhouette.
-    final guidePaint = Paint()
+    // Restrained perspective floor: a few converging seams and floor contours.
+    final floorPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.75
-      ..color = primary.withValues(alpha: 0.08 + energy * 0.055);
-    canvas.drawLine(
-      Offset(cx - platformW * 0.27, platformY + platformH * 0.44),
-      Offset(size.width * 0.10, size.height),
-      guidePaint,
-    );
-    canvas.drawLine(
-      Offset(cx + platformW * 0.27, platformY + platformH * 0.44),
-      Offset(size.width * 0.90, size.height),
-      guidePaint,
-    );
-
-    // The front half of the displaced ellipse forms a visible, shallow deck wall.
-    final side = Path()
-      ..arcTo(deck, 0, math.pi, false)
-      ..lineTo(cx - platformW * 0.5, platformY + lipDepth)
-      ..arcTo(lowerLip, math.pi, -math.pi, false)
-      ..close();
-    canvas.drawPath(
-      side,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            primary.withValues(alpha: 0.27 + energy * 0.10),
-            const Color(0xFF06111D).withValues(alpha: 0.96),
-          ],
-        ).createShader(Rect.fromLTRB(
-          deck.left,
-          deck.center.dy,
-          deck.right,
-          deck.center.dy + lipDepth,
-        )),
-    );
-    canvas.drawArc(
-      lowerLip,
-      0,
-      math.pi,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = cool.withValues(alpha: 0.40 + high * 0.14),
-    );
-
-    // Surface fill and distinct back/front edges establish a convincing oval deck.
-    canvas.drawOval(
-      deck,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF0B2030).withValues(alpha: 0.96),
-            primary.withValues(alpha: 0.15 + energy * 0.06),
-            const Color(0xFF071421).withValues(alpha: 0.94),
-          ],
-          stops: const [0, 0.52, 1],
-        ).createShader(deck),
-    );
-    canvas.drawArc(
-      deck,
-      math.pi,
-      math.pi,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8
-        ..color = cool.withValues(alpha: 0.38 + high * 0.12),
-    );
-    canvas.drawArc(
-      deck,
-      0,
-      math.pi,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.25
-        ..strokeCap = StrokeCap.round
-        ..color = primary.withValues(alpha: 0.58 + energy * 0.18),
-    );
-
-    // A few intentional HUD arcs follow the deck ellipse instead of forming a dial.
-    final hudRect = deck.inflate(minDim * 0.045);
-    final arcPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      hudRect,
-      math.pi * 1.08,
-      math.pi * 0.26,
-      false,
-      arcPaint
-        ..strokeWidth = 1.4
-        ..color = primary.withValues(alpha: 0.42 + energy * 0.18),
-    );
-    canvas.drawArc(
-      hudRect,
-      math.pi * 1.67,
-      math.pi * 0.24,
-      false,
-      arcPaint
-        ..strokeWidth = 1.1
-        ..color = cool.withValues(alpha: 0.40 + high * 0.18),
-    );
-    canvas.drawArc(
-      deck.deflate(minDim * 0.025),
-      math.pi * 0.12,
-      math.pi * 0.22,
-      false,
-      arcPaint
-        ..strokeWidth = 0.85
-        ..color = Colors.white.withValues(alpha: 0.16 + mid * 0.12),
-    );
-
-    // Reactor floats just above the deck; bass changes scale gently, energy its halo.
-    final coreR = minDim * (0.080 + bass * 0.014 + energy * 0.004);
-    final orbit =
-        Rect.fromCircle(center: reactorCenter, radius: minDim * 0.205);
-    canvas.drawArc(
-      orbit,
-      phase * 0.055 + math.pi * 0.12,
-      math.pi * (0.48 + energy * 0.12),
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..strokeCap = StrokeCap.round
-        ..color = primary.withValues(alpha: 0.35 + energy * 0.18),
-    );
-    canvas.drawArc(
-      orbit,
-      -math.pi * 0.79 - phase * 0.035,
-      math.pi * (0.24 + high * 0.10),
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..strokeCap = StrokeCap.round
-        ..color = cool.withValues(alpha: 0.36 + high * 0.20),
-    );
-    final coreRect =
-        Rect.fromCircle(center: reactorCenter, radius: coreR * 2.0);
-    if (config.glow) {
-      canvas.drawCircle(
-        reactorCenter,
-        coreR * 1.8,
-        Paint()
-          ..shader = RadialGradient(colors: [
-            primary.withValues(alpha: 0.18 + energy * 0.12),
-            cool.withValues(alpha: 0.07 + high * 0.05),
-            Colors.transparent,
-          ], stops: const [
-            0,
-            0.5,
-            1
-          ]).createShader(coreRect)
-          ..blendMode = BlendMode.screen,
+      ..strokeWidth = 0.7
+      ..color = primary.withValues(alpha: 0.09 + energy * 0.06);
+    for (var i = -3; i <= 3; i++) {
+      final spread = i * platformW * 0.105;
+      canvas.drawLine(
+        Offset(cx + spread * 0.28, platformY + platformH * 0.12),
+        Offset(cx + spread * 1.55, size.height * 0.99),
+        floorPaint,
       );
     }
-    canvas.drawCircle(
-      reactorCenter,
-      coreR,
+    for (var i = 0; i < 4; i++) {
+      final t = (i + 1) / 4;
+      final y = platformY +
+          platformH * 0.12 +
+          (size.height * 0.99 - platformY - platformH * 0.12) * t * t;
+      canvas.drawLine(Offset(cx - platformW * 0.55, y),
+          Offset(cx + platformW * 0.55, y), floorPaint);
+    }
+
+    // Floating oval deck, layered to establish depth without a busy grid.
+    final deckGlow = Paint()
+      ..color = primary.withValues(alpha: 0.05 + energy * 0.035)
+      ..maskFilter = config.glow
+          ? MaskFilter.blur(BlurStyle.normal,
+              _safe(config.glowRadius, fallback: 8).clamp(1.0, 9.0))
+          : null;
+    canvas.drawOval(platform.inflate(minDim * 0.018), deckGlow);
+    canvas.drawOval(
+      platform,
       Paint()
-        ..shader = RadialGradient(colors: [
-          Colors.white.withValues(alpha: 0.94),
-          primary.withValues(alpha: 0.93),
-          cool.withValues(alpha: 0.44),
-        ], stops: const [
-          0,
-          0.42,
-          1
-        ]).createShader(
-          Rect.fromCircle(center: reactorCenter, radius: coreR),
-        ),
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            primary.withValues(alpha: 0.13 + energy * 0.04),
+            const Color(0xFF071421).withValues(alpha: 0.66),
+            cool.withValues(alpha: 0.10 + high * 0.04),
+          ],
+        ).createShader(platform),
     );
-    canvas.drawCircle(
-      reactorCenter,
-      coreR * (1.18 + high * 0.07),
+    canvas.drawOval(
+      platform,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9
-        ..color = Colors.white.withValues(alpha: 0.48 + high * 0.16),
+        ..strokeWidth = 1
+        ..color = primary.withValues(alpha: 0.48 + energy * 0.2),
+    );
+    final innerDeck = platform.deflate(minDim * 0.025);
+    canvas.drawOval(
+      innerDeck,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = cool.withValues(alpha: 0.22 + high * 0.12),
     );
 
-    // Group the spectrum into a modest number of luminous columns on the front lip.
+    // Three calibrated arc segments serve as readable arena instrumentation.
+    final dialR = minDim * (0.235 + bass * 0.016);
+    canvas.drawCircle(
+      center,
+      dialR,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = Colors.white.withValues(alpha: 0.10),
+    );
+    for (var i = 0; i < 3; i++) {
+      final r = dialR * (0.94 - i * 0.14);
+      final c = i == 1 ? cool : primary;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r),
+        phase * (i.isEven ? 0.08 : -0.05) + i * 2.1,
+        math.pi * (0.54 + (i == 0 ? energy : high) * 0.22),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = i == 1 ? 1.5 : 1
+          ..strokeCap = StrokeCap.round
+          ..color = c.withValues(alpha: 0.48 + energy * 0.22),
+      );
+    }
+
+    // Evenly spaced calibration marks; longer marks at cardinal positions.
+    final tickPaint = Paint()
+      ..strokeWidth = 0.8
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 48; i++) {
+      final angle = i * math.pi * 2 / 48 - math.pi / 2;
+      final major = i % 4 == 0;
+      final inner = dialR * (major ? 1.02 : 1.045);
+      final outer = dialR * (major ? 1.105 : 1.075);
+      tickPaint.color = (major ? Colors.white : primary)
+          .withValues(alpha: major ? 0.45 + energy * 0.12 : 0.25);
+      canvas.drawLine(
+        center + Offset(math.cos(angle), math.sin(angle)) * inner,
+        center + Offset(math.cos(angle), math.sin(angle)) * outer,
+        tickPaint,
+      );
+    }
+
+    // Spectrum columns sit along the front edge as a tidy arena readout.
     final bands = data.values;
-    final bandCount = bands.length;
-    final count = math.min(24, bandCount);
+    final count = math.min(32, bands.length);
     if (count > 0) {
-      final width = platformW * 0.56;
-      final gap = math.max(1.0, minDim * 0.009);
-      final barW = math.max(0.7, (width - gap * (count - 1)) / count);
-      final baseY = platformY + platformH * 0.18 + lipDepth * 0.72;
-      final maxH = math.min(platformH * 0.34, minDim * 0.105) *
-          (0.82 + intensity * 0.12);
+      final width = platformW * 0.60;
+      final gap = math.max(1.0, minDim * 0.006);
+      final barW = (width - gap * (count - 1)) / count;
+      final baseY = platformY + platformH * 0.18;
+      final maxH =
+          math.min(platformH * 0.42, minDim * 0.13) * (0.7 + intensity * 0.3);
       final barPaint = Paint();
       for (var i = 0; i < count; i++) {
-        final sampleIndex =
-            count == 1 ? 0 : (i * (bandCount - 1) / (count - 1)).round();
-        final value = _unit(bands[sampleIndex]);
-        final h = maxH * (0.10 + math.sqrt(value) * (0.42 + mid * 0.32));
+        final value = _unit(bands[i]);
+        final eased = math.sqrt(value);
+        final h = maxH * (0.12 + eased * (0.45 + mid * 0.55));
         final x = cx - width / 2 + i * (barW + gap);
         final rect = Rect.fromLTWH(x, baseY - h, barW, h);
         barPaint.shader = LinearGradient(
@@ -254,23 +162,77 @@ class HoloArenaPainter extends VisualizerPainter {
           end: Alignment.bottomCenter,
           colors: [
             colorAt(i / math.max(1, count - 1), energy: energy, bass: bass)
-                .withValues(alpha: 0.82 + value * 0.12),
-            cool.withValues(alpha: 0.18 + value * 0.12),
+                .withValues(alpha: 0.88),
+            cool.withValues(alpha: 0.30),
           ],
         ).createShader(rect);
         canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(barW * 0.45)),
+          RRect.fromRectAndRadius(rect, Radius.circular(barW * 0.35)),
           barPaint,
         );
       }
       canvas.drawLine(
-        Offset(cx - width / 2 - minDim * 0.025, baseY + minDim * 0.009),
-        Offset(cx + width / 2 + minDim * 0.025, baseY + minDim * 0.009),
+        Offset(cx - width / 2, baseY + minDim * 0.012),
+        Offset(cx + width / 2, baseY + minDim * 0.012),
         Paint()
-          ..strokeWidth = 0.8
-          ..color = primary.withValues(alpha: 0.38 + bass * 0.12),
+          ..strokeWidth = 0.7
+          ..color = primary.withValues(alpha: 0.35),
       );
     }
+
+    // Compact reactor: bass controls its pulse, treble adds a fine inner ring.
+    final coreR = minDim * (0.061 + bass * 0.018 + energy * 0.006);
+    final coreRect = Rect.fromCircle(center: center, radius: coreR * 1.8);
+    if (config.glow) {
+      canvas.drawCircle(
+        center,
+        coreR * 1.7,
+        Paint()
+          ..shader = RadialGradient(colors: [
+            primary.withValues(alpha: 0.22 + energy * 0.12),
+            cool.withValues(alpha: 0.10 + high * 0.07),
+            Colors.transparent,
+          ], stops: const [
+            0,
+            0.48,
+            1
+          ]).createShader(coreRect)
+          ..blendMode = BlendMode.screen,
+      );
+    }
+    canvas.drawCircle(
+      center,
+      coreR,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          Colors.white.withValues(alpha: 0.94),
+          primary.withValues(alpha: 0.94),
+          cool.withValues(alpha: 0.40),
+        ], stops: const [
+          0,
+          0.4,
+          1
+        ]).createShader(Rect.fromCircle(center: center, radius: coreR)),
+    );
+    canvas.drawCircle(
+      center,
+      coreR * (1.18 + high * 0.08),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8
+        ..color = Colors.white.withValues(alpha: 0.48 + high * 0.22),
+    );
+
+    // Low-contrast scan sweep across the reactor's instrument field.
+    final scanY =
+        center.dy - dialR + (((phase / (math.pi * 2)) % 1 + 1) % 1) * dialR * 2;
+    canvas.drawLine(
+      Offset(cx - dialR * 0.72, scanY),
+      Offset(cx + dialR * 0.72, scanY),
+      Paint()
+        ..strokeWidth = 0.65
+        ..color = cool.withValues(alpha: 0.10 + energy * 0.08),
+    );
   }
 
   double _safe(double value, {required double fallback}) =>
